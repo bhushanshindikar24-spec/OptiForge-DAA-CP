@@ -665,14 +665,14 @@ class ProblemInterpreterService:
         if req.raw_numerical_notes and req.raw_numerical_notes.strip():
             user_sections.append(f"USER NUMERICAL / DATA NOTES:\n{req.raw_numerical_notes.strip()}")
         if req.structured_data:
-            user_sections.append(f"USER-SUPPLIED STRUCTURED JSON DATA:\n{json.dumps(req.structured_data, indent=2)}")
+            user_sections.append(f"USER-SUPPLIED STRUCTURED JSON DATA:\n{json.dumps(req.structured_data, separators=(',', ':'))}")
 
         combined_user_text = "\n".join(
             [req.problem_text or "", req.raw_numerical_notes or ""]
         )
         user_prompt = "\n\n".join(user_sections)
 
-        ai_payload = await self.client.chat_json(INTERPRETER_SYSTEM_PROMPT, user_prompt)
+        ai_payload = await self.client.chat_json(INTERPRETER_SYSTEM_PROMPT, user_prompt, max_tokens=520)
         response = self._build_analyze_response(
             session_id=session_id,
             ai_payload=ai_payload,
@@ -714,12 +714,12 @@ class ProblemInterpreterService:
         ]
         if prev_form:
             prompt_parts.append(
-                f"PREVIOUS STRUCTURED FORMULATION:\n{prev_form.model_dump_json(indent=2)}"
+                f"PREVIOUS STRUCTURED FORMULATION:\n{prev_form.model_dump_json()}"
             )
         if answers_text:
             prompt_parts.append(f"USER CLARIFICATION ANSWERS:\n{answers_text}")
         if prev_user_data:
-            prompt_parts.append(f"USER-SUPPLIED STRUCTURED JSON:\n{json.dumps(prev_user_data, indent=2)}")
+            prompt_parts.append(f"USER-SUPPLIED STRUCTURED JSON:\n{json.dumps(prev_user_data, separators=(',', ':'))}")
 
         prompt_parts.append(
             "Merge the user's clarification answers cleanly into input_data. "
@@ -727,7 +727,7 @@ class ProblemInterpreterService:
             "Never invent unstated numbers."
         )
 
-        ai_payload = await self.client.chat_json(INTERPRETER_SYSTEM_PROMPT, "\n\n".join(prompt_parts))
+        ai_payload = await self.client.chat_json(INTERPRETER_SYSTEM_PROMPT, "\n\n".join(prompt_parts), max_tokens=520)
         response = self._build_analyze_response(
             session_id=session_id,
             ai_payload=ai_payload,

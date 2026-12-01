@@ -1,5 +1,6 @@
 import asyncio
 import concurrent.futures
+import copy
 import queue
 import threading
 import time
@@ -34,6 +35,7 @@ class ActiveExperiment:
     start_time: float = 0.0
     elapsed_ms: float = 0.0
     logs: List[str] = field(default_factory=list)
+    step_trace: List[Dict[str, Any]] = field(default_factory=list)
     metrics: Dict[str, Any] = field(default_factory=dict)
     state_data: Dict[str, Any] = field(default_factory=dict)
     event_subscribers: Set[asyncio.Queue] = field(default_factory=set)
@@ -283,6 +285,42 @@ class ExecutionEngine:
 
                 if step_res.log_message:
                     exp.logs.append(step_res.log_message)
+
+                snapshot_sol = (
+                    step_res.current_solution
+                    if step_res.current_solution is not None
+                    else step_res.best_solution
+                )
+                try:
+                    snapshot_copy = copy.deepcopy(snapshot_sol)
+                except Exception:
+                    snapshot_copy = snapshot_sol
+
+                step_entry = {
+                    "step": int(step_res.step),
+                    "action": step_res.log_message or f"Iteration {step_res.step}",
+                    "current_objective": float(step_res.current_objective or 0.0),
+                    "best_objective": float(step_res.best_objective or 0.0),
+                    "is_feasible": bool(step_res.feasibility),
+                    "is_improvement": bool(step_res.is_improvement),
+                    "is_optimal": bool(step_res.is_optimal),
+                    "solution_snapshot": snapshot_copy,
+                }
+                if len(exp.step_trace) < 60:
+                    exp.step_trace.append(step_entry)
+                elif step_res.is_improvement or step_res.is_optimal:
+                    if len(exp.step_trace) < 90:
+                        exp.step_trace.append(step_entry)
+                    else:
+                        exp.step_trace[-1] = step_entry
+                else:
+                    # Keep non-improvement terminal progress updated without overwriting an improvement snapshot
+                    if len(exp.step_trace) == 60:
+                        exp.step_trace.append(step_entry)
+                    elif not exp.step_trace[-1].get("is_improvement") and not exp.step_trace[-1].get("is_optimal"):
+                        exp.step_trace[-1] = step_entry
+                    elif len(exp.step_trace) < 100:
+                        exp.step_trace.append(step_entry)
 
                 event_name = "improvement" if step_res.is_improvement else "step"
                 await self.broadcast(exp, event_name)

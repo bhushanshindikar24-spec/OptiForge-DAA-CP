@@ -14,8 +14,8 @@ $EnvConfig = @{
     "AI_BASE_URL"     = "http://127.0.0.1:8080"
     "AI_MODEL"        = "qwen3-4b"
     "AI_MODEL_PATH"   = ".\models\Qwen3-4B-Q4_K_M.gguf"
-    "AI_N_GPU_LAYERS" = "20"
-    "AI_CTX_SIZE"     = "4096"
+    "AI_N_GPU_LAYERS" = "99"
+    "AI_CTX_SIZE"     = "2048"
 }
 $DotEnv = Join-Path $Root ".env"
 if (Test-Path $DotEnv) {
@@ -86,17 +86,45 @@ function Wait-HttpOk([string]$Url, [int]$TimeoutSec = 45) {
 Write-Host "=== OptiForge Startup (Standard Ports: 8080 / 8000 / 5173) ===" -ForegroundColor Cyan
 
 # 1. Local llama.cpp AI Server (Port 8080)
-if (Test-PortListening 8080) {
+function Get-PreferredVulkanDevice([string]$LlamaExePath) {
     try {
-        $health = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 3
-        $modelsResp = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 3
-        $loadedIds = @()
-        if ($modelsResp.data) { $loadedIds = @($modelsResp.data | ForEach-Object { $_.id }) }
-        Write-Host "[8080] llama.cpp already running (status=$($health.status); models=$($loadedIds -join ', ')). Reusing existing server." -ForegroundColor Green
-    } catch {
-        Write-Host "[8080] WARNING: Port 8080 is in use by a process that failed /health: $($_.Exception.Message)" -ForegroundColor Yellow
+        $devLines = & $LlamaExePath --list-devices 2>$null
+        $nvidiaMatch = $devLines | Where-Object { $_ -match '^\s*(Vulkan\d+):.*\b(NVIDIA|GeForce|RTX|GTX)\b' } | Select-Object -First 1
+        if ($nvidiaMatch -match '^\s*(Vulkan\d+):') {
+            return $Matches[1]
+        }
+        $discreteMatch = $devLines | Where-Object { $_ -match '^\s*(Vulkan\d+):' -and $_ -notmatch 'Intel\(R\)|UHD|Iris|Integrated' } | Select-Object -First 1
+        if ($discreteMatch -match '^\s*(Vulkan\d+):') {
+            return $Matches[1]
+        }
+    } catch {}
+    return $null
+}
+
+$NeedsFreshAiLaunch = $true
+if (Test-PortListening 8080) {
+    $staleLlama = Get-CimInstance Win32_Process -Filter "name = 'llama-server.exe'" -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -match '--port\s+8080' -and ($_.CommandLine -match '-ngl\s+20\b' -or $_.CommandLine -notmatch '-fa\s+on') }
+    if ($staleLlama) {
+        Write-Host "[8080] Detected slower legacy llama-server flags; restarting with full GPU + Flash Attention..." -ForegroundColor Yellow
+        $staleLlama | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+        Start-Sleep -Seconds 1
+    } else {
+        try {
+            $health = Invoke-RestMethod -Uri "http://127.0.0.1:8080/health" -TimeoutSec 3
+            $modelsResp = Invoke-RestMethod -Uri "http://127.0.0.1:8080/v1/models" -TimeoutSec 3
+            $loadedIds = @()
+            if ($modelsResp.data) { $loadedIds = @($modelsResp.data | ForEach-Object { $_.id }) }
+            Write-Host "[8080] llama.cpp already running (status=$($health.status); models=$($loadedIds -join ', ')). Reusing existing server." -ForegroundColor Green
+            $NeedsFreshAiLaunch = $false
+        } catch {
+            Write-Host "[8080] WARNING: Port 8080 is in use by a process that failed /health: $($_.Exception.Message)" -ForegroundColor Yellow
+            $NeedsFreshAiLaunch = $false
+        }
     }
-} else {
+}
+
+if ($NeedsFreshAiLaunch) {
     $LlamaExe = Find-LlamaServerExe
     if (-not $LlamaExe) {
         Write-Host "[8080] ERROR: llama-server.exe not found in WinGet packages, PATH, or .\llama_bin\." -ForegroundColor Red
@@ -109,9 +137,12 @@ if (Test-PortListening 8080) {
         exit 1
     }
     Write-Host "[8080] Found llama-server: $LlamaExe" -ForegroundColor Gray
-    Write-Host "[8080] Starting Qwen3 4B (-c $CtxSize -ngl $GpuLayers)..." -ForegroundColor Cyan
+    $PreferredDevice = if (-not $CpuOnly) { Get-PreferredVulkanDevice $LlamaExe } else { $null }
+    $devLabel = if ($PreferredDevice) { $PreferredDevice } else { "default" }
+    Write-Host "[8080] Starting Qwen3 4B (-c $CtxSize -ngl $GpuLayers -fa on --device $devLabel)..." -ForegroundColor Cyan
 
-    $aiArgs = @("-m", $ModelPath, "--host", "127.0.0.1", "--port", "8080", "--alias", $ModelAlias, "-c", $CtxSize, "-ngl", $GpuLayers, "-np", "1")
+    $aiArgs = @("-m", $ModelPath, "--host", "127.0.0.1", "--port", "8080", "--alias", $ModelAlias, "-c", $CtxSize, "-ngl", $GpuLayers, "-fa", "on", "-np", "1")
+    if ($PreferredDevice) { $aiArgs += @("--device", $PreferredDevice) }
     $aiOut = Join-Path $TempLogDir "llama_server.out.log"
     $aiErr = Join-Path $TempLogDir "llama_server.err.log"
     $aiProc = Start-Process -FilePath $LlamaExe -ArgumentList $aiArgs -WorkingDirectory $Root -RedirectStandardOutput $aiOut -RedirectStandardError $aiErr -PassThru -WindowStyle Hidden

@@ -307,6 +307,21 @@ async def solve_general_problem(req: SolveGeneralProblemRequest):
 
     viz_data = problem.get_visualization_data(req.instance, final_sol, exp.state_data)
 
+    trace_steps = list(exp.step_trace or [])
+    if not trace_steps:
+        trace_steps = [
+            {
+                "step": max(1, int(exp.step_count or 1)),
+                "action": term_reason,
+                "current_objective": float(computed_obj if computed_obj is not None else 0.0),
+                "best_objective": float(computed_obj if computed_obj is not None else 0.0),
+                "is_feasible": bool(is_feasible),
+                "is_improvement": bool(is_feasible),
+                "is_optimal": bool(proven_optimal),
+                "solution_snapshot": final_sol,
+            }
+        ]
+
     # Optional multi-algorithm head-to-head comparison over eligible solvers only
     comparison_results: Optional[List[Dict[str, Any]]] = None
     if req.run_comparison:
@@ -385,6 +400,7 @@ async def solve_general_problem(req: SolveGeneralProblemRequest):
         step_count=exp.step_count,
         metrics=exp.metrics,
         logs=exp.logs[-30:],
+        step_trace=trace_steps,
         visualization_data=viz_data,
         comparison_results=comparison_results,
         explanation=explanation,

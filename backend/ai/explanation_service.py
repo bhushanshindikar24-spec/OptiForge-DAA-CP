@@ -10,6 +10,7 @@ from backend.ai.llama_cpp_client import (
 from backend.ai.prompts import (
     EXPLANATION_SYSTEM_PROMPT,
     EXPLANATION_TRANSLATION_SYSTEM_PROMPT,
+    TRANSLATION_SYSTEM_PROMPTS,
 )
 from backend.ai.schemas import (
     ExplainGeneralSolutionResponse,
@@ -30,9 +31,141 @@ LANGUAGE_NAMES: Dict[str, str] = {
 _DEVANAGARI_RE = re.compile(r"[\u0900-\u097F]")
 _OTHER_INDIC_RE = re.compile(r"[\u0980-\u0D7F]")
 _HINGLISH_MARKERS_RE = re.compile(
-    r"\b(hai|hain|ko|ka|ki|ke|mein|me|par|aur|se|liye|sabhi|sabse|kam|zyada|chahiye|milega|kholein|kholiye|kholna|karna|karein|hoga|yeh|nahi|apna|aapka|aapko|iska|jiska)\b",
+    r"\b(hai|hain|ko|ka|ki|ke|mein|me|par|aur|se|liye|sabhi|sabse|kam|zyada|chahiye|milega|milegi|kholein|kholiye|kholna|kholo|karna|karein|kare|karo|karke|hoga|hogi|yeh|woh|nahi|apna|aapka|aapko|iska|jiska|lekin|kyunki|isliye|toh|bhi|pehle|baad|chuno|chunein|jaayein|jaana|rasta|doori|kharch|laagat|samay|behtar|saare|saari|saath|shuru|tak|sahi|aage|dono|poore|poori|hote|hue|wapas|rakhein|bachat|bachega|kiya|gaya|wala|wale|wali)\b",
     re.I,
 )
+
+_METRIC_LABEL_TRANSLATIONS: Dict[str, Dict[str, str]] = {
+    "Selected Items": {"hi": "चुने गए आइटम", "mr": "निवडलेल्या वस्तू", "hinglish": "Chune Gaye Items"},
+    "Capacity Used": {"hi": "उपयोग की गई क्षमता", "mr": "वापरलेली क्षमता", "hinglish": "Capacity Used"},
+    "Total Value": {"hi": "कुल मूल्य", "mr": "एकूण मूल्य", "hinglish": "Kul Value"},
+    "Stops Covered": {"hi": "तय किए गए स्टॉप", "mr": "पूर्ण केलेले थांबे", "hinglish": "Stops Covered"},
+    "Cities Visited": {"hi": "तय किए गए शहर", "mr": "भेटी दिलेली शहरे", "hinglish": "Cities Visited"},
+    "Total Distance": {"hi": "कुल दूरी", "mr": "एकूण अंतर", "hinglish": "Kul Doori (Distance)"},
+    "Route Distance": {"hi": "कुल रूट दूरी", "mr": "एकूण मार्ग अंतर", "hinglish": "Kul Route Doori"},
+    "Facilities Opened": {"hi": "खोले गए केंद्र", "mr": "सुरू केलेली केंद्रे", "hinglish": "Khole Gaye Stations"},
+    "Stations Opened": {"hi": "खोले गए स्टेशन", "mr": "सुरू केलेली स्थानके", "hinglish": "Khole Gaye Stations"},
+    "Areas / Customers Served": {"hi": "सेवा प्राप्त क्षेत्र", "mr": "सेवा दिलेले भाग", "hinglish": "Cover Kiye Gaye Areas"},
+    "Total Cost (Opening + Service)": {"hi": "कुल लागत (शुरुआती + सेवा)", "mr": "एकूण खर्च (सुरुवात + सेवा)", "hinglish": "Kul Kharch (Total Cost)"},
+    "Total Cost": {"hi": "कुल लागत", "mr": "एकूण खर्च", "hinglish": "Kul Kharch (Total Cost)"},
+    "Bins Used": {"hi": "उपयोग किए गए डिब्बे", "mr": "वापरलेले डबे", "hinglish": "Bins Used"},
+    "Bin Capacity": {"hi": "डिब्बे की क्षमता", "mr": "डब्याची क्षमता", "hinglish": "Har Bin Ki Capacity"},
+    "Colors / Slots Needed": {"hi": "आवश्यक रंग / स्लॉट", "mr": "आवश्यक रंग / स्लॉट", "hinglish": "Zaroori Colors / Slots"},
+    "Entities Scheduled": {"hi": "निर्धारित इकाइयाँ", "mr": "नियोजित घटक", "hinglish": "Scheduled Entities"},
+    "Groups Selected": {"hi": "चुने गए समूह", "mr": "निवडलेले गट", "hinglish": "Chune Gaye Groups"},
+    "Elements Covered": {"hi": "कवर किए गए तत्व", "mr": "कव्हर केलेले घटक", "hinglish": "Cover Kiye Elements"},
+    "Total Completion Time": {"hi": "कुल समाप्ति समय", "mr": "एकूण पूर्ण वेळ", "hinglish": "Kul Completion Time"},
+    "Jobs / Machines": {"hi": "कार्य / मशीनें", "mr": "कामे / यंत्रे", "hinglish": "Jobs / Machines"},
+    "Rules Satisfied": {"hi": "संतुष्ट नियम", "mr": "पूर्ण झालेले नियम", "hinglish": "Satisfied Rules"},
+    "Selected Entities": {"hi": "चयनित इकाइयाँ", "mr": "निवडलेले घटक", "hinglish": "Chune Gaye Nodes"},
+    "Objective Value": {"hi": "लक्ष्य मान", "mr": "उद्दिष्ट मूल्य", "hinglish": "Objective Value"},
+    "Constraints Satisfied": {"hi": "सभी नियम संतुष्ट", "mr": "सर्व अटी पूर्ण", "hinglish": "Saare Rules Satisfied"},
+}
+
+
+def _localize_key_metrics(
+    metrics: List[ExplanationKeyMetric],
+    lang: ExplanationLanguage,
+) -> List[ExplanationKeyMetric]:
+    if lang == "en":
+        return metrics
+    out: List[ExplanationKeyMetric] = []
+    for m in metrics:
+        mapped_label = _METRIC_LABEL_TRANSLATIONS.get(m.label, {}).get(lang, m.label)
+        val = m.value
+        if val == "Yes":
+            val = {"hi": "हाँ", "mr": "होय", "hinglish": "Haan"}.get(lang, val)
+        elif val == "No":
+            val = {"hi": "नहीं", "mr": "नाही", "hinglish": "Nahi"}.get(lang, val)
+        elif "round trip" in val:
+            rep = {"hi": "राउंड ट्रिप", "mr": "परतीचा प्रवास", "hinglish": "round trip"}.get(lang, "round trip")
+            val = val.replace("cities (round trip)", rep).replace("round trip", rep)
+        out.append(ExplanationKeyMetric(label=mapped_label, value=val))
+    return out
+
+
+def _build_localized_domain_sections(
+    *,
+    lang: ExplanationLanguage,
+    objective_value: float,
+    is_feasible: bool,
+    is_optimal_proven: bool,
+    solution_quality_classification: str,
+    selected_algorithm_name: str,
+    solution_summary: Any,
+    source: ExplainGeneralSolutionResponse,
+) -> Dict[str, Any]:
+    """Deterministic 0ms verified localized points for B, D, E, F so LLM only translates concise q,a,w."""
+    obj_str = _format_num(objective_value)
+    src_points = source.recommended_solution.summary_points or source.decision_breakdown or []
+    first_detail = ""
+    if isinstance(solution_summary, dict):
+        if "named_route_returning_to_start" in solution_summary:
+            route = " -> ".join(str(x) for x in (solution_summary.get("named_route_returning_to_start") or []))
+            first_detail = route
+        elif "selected_items" in solution_summary:
+            names = [str(it.get("name", "")) for it in (solution_summary.get("selected_items") or []) if it.get("name")]
+            first_detail = ", ".join(names[:8])
+        elif "opened_facilities" in solution_summary:
+            names = [str(f.get("name", "")) for f in (solution_summary.get("opened_facilities") or []) if f.get("name")]
+            first_detail = ", ".join(names[:6])
+
+    if lang == "hi":
+        summary_pts = [
+            f"सत्यापित परिणाम मान: {obj_str}" + (f" ({first_detail})" if first_detail else ""),
+        ]
+        what_means = f"सभी नियमों का पालन करते हुए {obj_str} का सर्वश्रेष्ठ व्यावहारिक परिणाम प्राप्त हुआ।"
+        important = [
+            f"स्थिति: {'सभी नियम पूर्ण (Feasible)' if is_feasible else 'अपूर्ण (Infeasible)'} — {solution_quality_classification} ({selected_algorithm_name})।",
+            "परिणाम पूरी तरह दिए गए संख्यात्मक डेटा और सीमाओं पर आधारित है।",
+        ]
+        next_steps = [
+            "ऊपर दिए गए चरण-दर-चरण 3D/2D दृश्य और गणितीय तालिका की जांच करें।",
+            "इस समाधान को साझा करने के लिए PDF या JSON रिपोर्ट डाउनलोड करें।",
+        ]
+    elif lang == "mr":
+        summary_pts = [
+            f"पडताळलेले उद्दिष्ट मूल्य: {obj_str}" + (f" ({first_detail})" if first_detail else ""),
+        ]
+        what_means = f"सर्व अटी पूर्ण करून {obj_str} हा सर्वोत्तम व्यावहारिक परिणाम मिळाला आहे."
+        important = [
+            f"स्थिती: {'सर्व अटी पूर्ण (Feasible)' if is_feasible else 'अपूर्ण (Infeasible)'} — {solution_quality_classification} ({selected_algorithm_name}).",
+            "हा निकाल पूर्णपणे दिलेल्या डेटा आणि मर्यादांवर आधारित आहे.",
+        ]
+        next_steps = [
+            "वरील पायरी-पायरीने 3D/2D दृश्य आणि गणितीय तक्ता तपासा.",
+            "हा अहवाल जतन करण्यासाठी PDF किंवा JSON फॉरमॅट डाउनलोड करा.",
+        ]
+    elif lang == "hinglish":
+        summary_pts = [
+            f"Verified result score: {obj_str}" + (f" ({first_detail})" if first_detail else "") + " hai.",
+        ]
+        what_means = f"Saari sharton ko poora karte hue {obj_str} ka sabse behtar practical result mila hai."
+        important = [
+            f"Status: {'Saare rules satisfied hain (Feasible)' if is_feasible else 'Constraints poore nahi hain'} — {solution_quality_classification} ({selected_algorithm_name}).",
+            "Yeh result aapke diye gaye exact numbers aur limits ke hisab se nikala gaya hai.",
+        ]
+        next_steps = [
+            "Upar 3D/2D step-by-step replay aur math calculation table ek baar check karein.",
+            "Share karne ke liye niche PDF ya JSON report download kar lein.",
+        ]
+    else:
+        summary_pts = src_points
+        what_means = source.what_this_means
+        important = source.important_things_to_know or source.limitations_and_alternatives
+        next_steps = source.next_steps
+
+    return {
+        "summary_points": summary_pts,
+        "what_this_means": what_means,
+        "important_things_to_know": important,
+        "next_steps": next_steps,
+        "why_fallback": (
+            f"Yeh chuna hua solution sabhi rules poore karte hue {obj_str} ka sabse behtar result deta hai."
+            if lang == "hinglish"
+            else ""
+        ),
+    }
 _NUMBER_RE = re.compile(r"\d+(?:\.\d+)?")
 _CURRENCY_CONTEXT_RE = re.compile(r"(\$|usd|eur|inr|rs\.?|₹|€|£|dollar|rupee)", re.I)
 
@@ -403,6 +536,7 @@ class ExplanationService:
         default_metrics: List[ExplanationKeyMetric],
         technical_details: Dict[str, Any],
         allow_currency: bool = True,
+        fallback_sections: Optional[Dict[str, Any]] = None,
     ) -> ExplainGeneralSolutionResponse:
         if not isinstance(ai_out, dict):
             return ExplainGeneralSolutionResponse(
@@ -415,9 +549,13 @@ class ExplanationService:
                 error_message="AI model did not return a JSON object.",
             )
 
-        # Support both the new human-centric schema and backward-compatible legacy keys
+        # Support both full schema and ultra-fast 3-key compact schema (q, a, w)
+        problem_question = _strip_unwanted_currency(
+            str(ai_out.get("problem_question") or ai_out.get("q") or "").strip(),
+            allow_currency,
+        )
         your_answer = _strip_unwanted_currency(
-            str(ai_out.get("your_answer") or ai_out.get("summary") or "").strip(),
+            str(ai_out.get("your_answer") or ai_out.get("a") or ai_out.get("summary") or "").strip(),
             allow_currency,
         )
         if not your_answer:
@@ -452,16 +590,33 @@ class ExplanationService:
         legacy_breakdown = _as_str_list(ai_out.get("decision_breakdown"))
         if not rec_points:
             rec_points = legacy_breakdown
-        if not rec_metrics and language == "en":
-            rec_metrics = default_metrics
+        if not rec_points and fallback_sections:
+            rec_points = list(fallback_sections.get("summary_points") or [])
+        if not rec_metrics:
+            rec_metrics = _localize_key_metrics(default_metrics, language)
 
-        why_this = str(ai_out.get("why_this_solution") or "").strip()
-        what_means = str(ai_out.get("what_this_means") or "").strip()
+        why_this = str(ai_out.get("why_this_solution") or ai_out.get("w") or "").strip()
+        if (
+            language == "hinglish"
+            and why_this
+            and not _HINGLISH_MARKERS_RE.search(why_this)
+            and fallback_sections
+            and fallback_sections.get("why_fallback")
+            and _HINGLISH_MARKERS_RE.search(your_answer or problem_question)
+        ):
+            why_this = str(fallback_sections["why_fallback"])
+        what_means = str(ai_out.get("what_this_means") or ai_out.get("m") or "").strip()
+        if not what_means and fallback_sections:
+            what_means = str(fallback_sections.get("what_this_means") or "")
         important = _as_str_list(ai_out.get("important_things_to_know"))
         legacy_limits = _as_str_list(ai_out.get("limitations_and_alternatives"))
         if not important:
             important = legacy_limits
+        if not important and fallback_sections:
+            important = list(fallback_sections.get("important_things_to_know") or [])
         next_steps = _as_str_list(ai_out.get("next_steps"))
+        if not next_steps and fallback_sections:
+            next_steps = list(fallback_sections.get("next_steps") or [])
         complexity_note = str(ai_out.get("complexity_note") or "").strip()
 
         summary_legacy = str(ai_out.get("summary") or your_answer).strip()
@@ -473,6 +628,7 @@ class ExplanationService:
             language=language,
             translated_from=translated_from,
             translation_failed=False,
+            problem_question=problem_question,
             your_answer=your_answer,
             recommended_solution=RecommendedSolutionDetail(
                 summary_points=rec_points,
@@ -513,10 +669,11 @@ class ExplanationService:
             return f"Translation output for '{target_language}' did not contain expected Devanagari script."
         if target_language in {"hi", "mr"} and _OTHER_INDIC_RE.search(combined_text):
             return f"Translation output for '{target_language}' mixed in non-Devanagari script characters."
-        if target_language == "hinglish" and not _HINGLISH_MARKERS_RE.search(
-            f"{translated.your_answer} {translated.why_this_solution} {translated.what_this_means}"
-        ):
-            return "Translation output for 'hinglish' remained plain English instead of conversational Hinglish."
+        if target_language == "hinglish":
+            if _DEVANAGARI_RE.search(combined_text) or _OTHER_INDIC_RE.search(combined_text):
+                return "Hinglish must be written in Roman/English letters instead of Devanagari script."
+            if not _HINGLISH_MARKERS_RE.search(combined_text):
+                return "Translation output for 'hinglish' remained plain English instead of conversational Hinglish."
 
         if source.why_this_solution and not translated.why_this_solution:
             return "Translation output omitted the 'Why This Solution' section."
@@ -561,45 +718,45 @@ class ExplanationService:
         solution_quality_classification: str,
         solution_summary: Any,
         technical_details: Dict[str, Any],
+        problem_description: str = "",
     ) -> ExplainGeneralSolutionResponse:
         if target_language == "en":
             return source_explanation
 
-        canonical_payload = {
-            "your_answer": source_explanation.your_answer or source_explanation.summary,
-            "recommended_solution": {
-                "summary_points": source_explanation.recommended_solution.summary_points or source_explanation.decision_breakdown,
-                "key_metrics": [m.model_dump() for m in source_explanation.recommended_solution.key_metrics],
-            },
-            "why_this_solution": source_explanation.why_this_solution,
-            "what_this_means": source_explanation.what_this_means,
-            "important_things_to_know": source_explanation.important_things_to_know or source_explanation.limitations_and_alternatives,
-            "next_steps": source_explanation.next_steps,
+        compact_in = {
+            "q": (problem_description or "")[:140],
+            "a": source_explanation.your_answer or source_explanation.summary,
+            "w": source_explanation.why_this_solution,
         }
-        verified_facts = {
-            "problem_id": problem_id,
-            "objective_value": objective_value,
-            "is_feasible": is_feasible,
-            "is_optimal_proven": is_optimal_proven,
-            "solution_quality_classification": solution_quality_classification,
-        }
-
-        user_prompt = (
-            f"TARGET LANGUAGE: {LANGUAGE_NAMES.get(target_language, target_language)} (code: '{target_language}')\n"
-            f"LOCKED BACKEND FACTS (numbers & status MUST match): {json.dumps(verified_facts, ensure_ascii=False)}\n"
-            "TRANSLATE THIS CANONICAL ENGLISH JSON OBJECT:\n"
-            f"{json.dumps(canonical_payload, ensure_ascii=False)}"
+        sys_prompt = TRANSLATION_SYSTEM_PROMPTS.get(
+            target_language, EXPLANATION_TRANSLATION_SYSTEM_PROMPT
+        )
+        user_prompt = json.dumps(compact_in, separators=(",", ":"), ensure_ascii=False)
+        selected_alg_name = str(technical_details.get("selected_algorithm_name") or "")
+        fallback_sections = _build_localized_domain_sections(
+            lang=target_language,
+            objective_value=objective_value,
+            is_feasible=is_feasible,
+            is_optimal_proven=is_optimal_proven,
+            solution_quality_classification=solution_quality_classification,
+            selected_algorithm_name=selected_alg_name,
+            solution_summary=solution_summary,
+            source=source_explanation,
         )
 
         try:
             ai_out = await self.client.chat_json(
-                EXPLANATION_TRANSLATION_SYSTEM_PROMPT,
+                sys_prompt,
                 user_prompt,
-                temperature=0.2,
-                max_tokens=1200,
+                temperature=0.15,
+                max_tokens=340,
+                repeat_penalty=1.15,
             )
-            default_metrics = _build_default_key_metrics(
-                problem_id, objective_value, is_feasible, solution_summary
+            default_metrics = (
+                source_explanation.recommended_solution.key_metrics
+                or _build_default_key_metrics(
+                    problem_id, objective_value, is_feasible, solution_summary
+                )
             )
             allow_curr = bool(
                 _CURRENCY_CONTEXT_RE.search(
@@ -617,6 +774,7 @@ class ExplanationService:
                 default_metrics=default_metrics,
                 technical_details=technical_details,
                 allow_currency=allow_curr,
+                fallback_sections=fallback_sections,
             )
             if not parsed.complexity_note and source_explanation.complexity_note:
                 parsed.complexity_note = source_explanation.complexity_note
@@ -730,6 +888,7 @@ class ExplanationService:
                     solution_quality_classification=solution_quality_classification,
                     solution_summary=solution_summary,
                     technical_details=technical_details,
+                    problem_description=problem_description,
                 )
 
         factual_payload = {
@@ -768,11 +927,11 @@ class ExplanationService:
             )
 
         user_prompt = (
-            "Answer the user's original problem clearly using this backend-verified optimization result. "
+            "Answer the user's original problem concisely in compact single-line JSON using this verified result. "
             "Preserve exact numbers, do not start your_answer with an algorithm name, and reflect exact "
             f"solution_quality_classification ('{solution_quality_classification}')."
             f"{lang_directive}\n\n"
-            f"{json.dumps(factual_payload, indent=2, default=str)}"
+            f"{json.dumps(factual_payload, default=str)}"
         )
 
         default_metrics = _build_default_key_metrics(
@@ -783,7 +942,7 @@ class ExplanationService:
             ai_out = await self.client.chat_json(
                 EXPLANATION_SYSTEM_PROMPT,
                 user_prompt,
-                max_tokens=1100,
+                max_tokens=450,
             )
             allow_curr = bool(_CURRENCY_CONTEXT_RE.search(problem_description or ""))
             resp = self._parse_explanation_output(

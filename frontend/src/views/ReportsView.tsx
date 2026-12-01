@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../context/AppContext';
 import { fetchBenchmarks, fetchBenchmark } from '../services/api';
 import { Download, Copy, Check, ChevronRight, RefreshCw, BarChart3, FileSpreadsheet } from 'lucide-react';
+import { downloadJsonFile, exportBenchmarkPdf } from '../utils/reportExporter';
 
 export const ReportsView: React.FC = () => {
   const { setActiveView, showToast } = useApp();
@@ -188,30 +189,56 @@ export const ReportsView: React.FC = () => {
                   </span>
                 </div>
 
-                <div className="flex items-center space-x-3">
+                <div className="flex flex-wrap items-center gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fname = `optiforge-${selectedBenchmark.problem_id}-${selectedBenchmark.id}-report.pdf`;
+                      exportBenchmarkPdf(selectedBenchmark, fname);
+                      showToast(`Downloaded ${fname}`);
+                    }}
+                    className="px-6 py-3 rounded-full bg-blue hover:bg-blue-700 text-white text-sm sm:text-base font-sans font-medium transition-colors flex items-center space-x-2 shadow-sm"
+                  >
+                    <Download className="w-4 h-4 text-white" />
+                    <span>PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const fname = `optiforge-${selectedBenchmark.problem_id}-${selectedBenchmark.id}-report.json`;
+                      downloadJsonFile(selectedBenchmark, fname);
+                      showToast(`Downloaded ${fname}`);
+                    }}
+                    className="px-6 py-3 rounded-full bg-black hover:bg-slate-800 text-white text-sm sm:text-base font-sans font-medium transition-colors flex items-center space-x-2 shadow-sm"
+                  >
+                    <Download className="w-4 h-4 text-white" />
+                    <span>JSON</span>
+                  </button>
+
                   <a
                     href={`/api/benchmarks/${selectedBenchmark.id}/export/csv`}
                     download
-                    className="px-7 py-3 rounded-full bg-surface-100 hover:bg-surface-200 text-black text-base font-sans font-medium border border-surface-200 transition-colors flex items-center space-x-2"
+                    className="px-6 py-3 rounded-full bg-surface-100 hover:bg-surface-200 text-black text-sm sm:text-base font-sans font-medium border border-surface-200 transition-colors flex items-center space-x-2"
                   >
-                    <Download className="w-5 h-5 text-black" />
+                    <Download className="w-4 h-4 text-black" />
                     <span>CSV</span>
                   </a>
 
                   <a
                     href={`/api/benchmarks/${selectedBenchmark.id}/export/markdown`}
                     download
-                    className="px-7 py-3 rounded-full bg-surface-100 hover:bg-surface-200 text-black text-base font-sans font-medium border border-surface-200 transition-colors flex items-center space-x-2"
+                    className="px-6 py-3 rounded-full bg-surface-100 hover:bg-surface-200 text-black text-sm sm:text-base font-sans font-medium border border-surface-200 transition-colors flex items-center space-x-2"
                   >
-                    <Download className="w-5 h-5 text-blue" />
+                    <Download className="w-4 h-4 text-blue" />
                     <span>Markdown</span>
                   </a>
 
                   <button
                     onClick={copyMarkdown}
-                    className="px-7 py-3 rounded-full bg-blue hover:bg-blue-700 text-white text-base font-sans font-medium transition-all flex items-center space-x-2"
+                    className="px-6 py-3 rounded-full bg-surface-100 hover:bg-surface-200 text-black text-sm sm:text-base font-sans font-medium border border-surface-200 transition-all flex items-center space-x-2"
                   >
-                    {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
+                    {copied ? <Check className="w-4 h-4 text-blue" /> : <Copy className="w-4 h-4" />}
                     <span>{copied ? 'Copied' : 'Copy'}</span>
                   </button>
                 </div>

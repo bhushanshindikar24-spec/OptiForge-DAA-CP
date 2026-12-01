@@ -74,7 +74,7 @@ class GreedyAddFacilityLocation(Algorithm):
         best_open: Set[int] = set()
         step = 0
 
-        # Step 1: Open the best single facility
+        # Step 1: Evaluate all facilities individually and open the best initial hub
         best_initial = -1
         for i in range(n_fac):
             cost, op_c, serv_c, _ = get_total_fl_cost({i}, facilities, customers)
@@ -85,6 +85,24 @@ class GreedyAddFacilityLocation(Algorithm):
         if best_initial != -1:
             open_facilities.add(best_initial)
             best_open = set(open_facilities)
+            step = 1
+            tot, op_c, serv_c, assign = get_total_fl_cost(open_facilities, facilities, customers)
+            fac_name = facilities[best_initial].get("name") or f"Facility #{best_initial}"
+            yield StepResult(
+                step=step,
+                current_solution=list(open_facilities),
+                current_objective=tot,
+                best_solution=list(best_open),
+                best_objective=tot,
+                is_improvement=True,
+                is_complete=False,
+                is_optimal=False,
+                feasibility=True,
+                log_message=f"Opened initial best station {fac_name} (Opening: {op_c:.1f}, Service: {serv_c:.1f}, Total: {tot:.1f})",
+                metrics={"open_count": len(open_facilities), "opening_cost": op_c, "service_cost": serv_c},
+                state_data={"open_facilities": list(open_facilities), "assignments": assign},
+                elapsed_ms=(time.time() - start_time) * 1000.0,
+            )
 
         while step < max_steps:
             if stop_check and stop_check():
@@ -125,7 +143,23 @@ class GreedyAddFacilityLocation(Algorithm):
                     elapsed_ms=elapsed
                 )
             else:
-                # No further improvement
+                if n_fac > len(open_facilities):
+                    tot, op_c, serv_c, assign = get_total_fl_cost(best_open, facilities, customers)
+                    yield StepResult(
+                        step=step,
+                        current_solution=list(best_open),
+                        current_objective=tot,
+                        best_solution=list(best_open),
+                        best_objective=tot,
+                        is_improvement=False,
+                        is_complete=False,
+                        is_optimal=False,
+                        feasibility=True,
+                        log_message=f"Tested adding extra facilities; keeping {len(best_open)} optimal greedy station(s) minimizes cost at {tot:.1f}",
+                        metrics={"open_count": len(best_open), "opening_cost": op_c, "service_cost": serv_c},
+                        state_data={"open_facilities": list(best_open), "assignments": assign},
+                        elapsed_ms=(time.time() - start_time) * 1000.0,
+                    )
                 break
 
         tot, op_c, serv_c, assign = get_total_fl_cost(best_open, facilities, customers)

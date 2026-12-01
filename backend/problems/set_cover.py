@@ -152,6 +152,7 @@ class ExactBranchAndBoundSetCover(Algorithm):
         best_cost = float('inf')
         best_selection: List[int] = []
         step = 0
+        trace_events: List[StepResult] = []
 
         # Sort sets by cost/size ascending for better branching
         set_indices = list(range(num_sets))
@@ -166,10 +167,48 @@ class ExactBranchAndBoundSetCover(Algorithm):
             step += 1
 
             if cur_covered == universe:
-                if cur_cost < best_cost:
+                improved = cur_cost < best_cost
+                if improved:
                     best_cost = cur_cost
                     best_selection = list(cur_selected)
+                if improved or len(trace_events) < 20:
+                    trace_events.append(
+                        StepResult(
+                            step=step,
+                            current_solution=list(cur_selected),
+                            current_objective=cur_cost,
+                            best_solution=list(best_selection),
+                            best_objective=best_cost,
+                            is_improvement=improved,
+                            is_complete=False,
+                            is_optimal=False,
+                            feasibility=True,
+                            log_message=f"Found complete cover with {len(cur_selected)} set(s), cost {cur_cost:.1f}",
+                            metrics={"cost": cur_cost, "selected_count": len(cur_selected)},
+                            state_data={"selected_sets": list(best_selection)},
+                            elapsed_ms=(time.time() - start_time) * 1000.0,
+                        )
+                    )
                 return
+
+            if len(trace_events) < 20 and (step <= 4 or step % 6 == 0):
+                trace_events.append(
+                    StepResult(
+                        step=step,
+                        current_solution=list(cur_selected),
+                        current_objective=cur_cost,
+                        best_solution=list(best_selection) if best_selection else list(cur_selected),
+                        best_objective=best_cost if best_cost < float('inf') else cur_cost,
+                        is_improvement=False,
+                        is_complete=False,
+                        is_optimal=False,
+                        feasibility=False,
+                        log_message=f"Exploring subsets {cur_selected}: covered {len(cur_covered)}/{len(universe)} elements",
+                        metrics={"covered": len(cur_covered), "cost": cur_cost},
+                        state_data={"selected_sets": list(cur_selected)},
+                        elapsed_ms=(time.time() - start_time) * 1000.0,
+                    )
+                )
 
             if cur_cost >= best_cost:
                 return
@@ -190,6 +229,8 @@ class ExactBranchAndBoundSetCover(Algorithm):
             backtrack(idx + 1, cur_covered, cur_selected, cur_cost)
 
         backtrack(0, set(), [], 0.0)
+        for ev in trace_events:
+            yield ev
         elapsed = (time.time() - start_time) * 1000.0
 
         final_res = StepResult(

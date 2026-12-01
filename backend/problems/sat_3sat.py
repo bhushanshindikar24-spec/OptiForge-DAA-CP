@@ -63,9 +63,31 @@ class DPLLAlgorithm(Algorithm):
         step = 0
         best_satisfied = 0
         best_assign: Dict[int, bool] = {}
+        trace_events: List[StepResult] = []
 
         def count_satisfied(assign: Dict[int, bool]) -> int:
             return sum(1 for c in clauses if evaluate_clause(c, assign) is True)
+
+        def record_trace(assign: Dict[int, bool], sat_count: int, msg: str, improved: bool):
+            if len(trace_events) < 20:
+                sol_str = {str(k): v for k, v in assign.items()}
+                trace_events.append(
+                    StepResult(
+                        step=step,
+                        current_solution=sol_str,
+                        current_objective=sat_count,
+                        best_solution={str(k): v for k, v in best_assign.items()} if best_assign else sol_str,
+                        best_objective=best_satisfied,
+                        is_improvement=improved,
+                        is_complete=False,
+                        is_optimal=False,
+                        feasibility=(sat_count == num_clauses),
+                        log_message=msg,
+                        metrics={"satisfied_clauses": sat_count, "total_clauses": num_clauses},
+                        state_data={"assignment": sol_str},
+                        elapsed_ms=(time.time() - start_time) * 1000.0,
+                    )
+                )
 
         def dpll(current_clauses: List[List[int]], current_assignment: Dict[int, bool]) -> Optional[Dict[int, bool]]:
             nonlocal step, best_satisfied, best_assign
@@ -76,9 +98,18 @@ class DPLLAlgorithm(Algorithm):
 
             step += 1
             sat_count = count_satisfied(current_assignment)
-            if sat_count > best_satisfied:
+            improved = sat_count > best_satisfied
+            if improved:
                 best_satisfied = sat_count
                 best_assign = dict(current_assignment)
+
+            if current_assignment and (improved or step <= 5):
+                record_trace(
+                    current_assignment,
+                    sat_count,
+                    f"DPLL step #{step}: {len(current_assignment)} var(s) assigned ({sat_count}/{num_clauses} clauses satisfied)",
+                    improved,
+                )
 
             # Check clause statuses
             all_sat = True
@@ -110,6 +141,12 @@ class DPLLAlgorithm(Algorithm):
                     v = abs(unit_lit)
                     forced_val = unit_lit > 0
                     current_assignment[v] = forced_val
+                    record_trace(
+                        current_assignment,
+                        count_satisfied(current_assignment),
+                        f"Unit propagation: set x{v} = {forced_val}",
+                        False,
+                    )
                     res = dpll(current_clauses, current_assignment)
                     if res is not None:
                         return res
@@ -132,6 +169,12 @@ class DPLLAlgorithm(Algorithm):
                 if len(polarities) == 1:
                     pure_val = next(iter(polarities))
                     current_assignment[v] = pure_val
+                    record_trace(
+                        current_assignment,
+                        count_satisfied(current_assignment),
+                        f"Pure literal elimination: set x{v} = {pure_val}",
+                        False,
+                    )
                     res = dpll(current_clauses, current_assignment)
                     if res is not None:
                         return res
@@ -161,6 +204,8 @@ class DPLLAlgorithm(Algorithm):
             return None
 
         result_assignment = dpll(clauses, {})
+        for ev in trace_events:
+            yield ev
         is_sat = result_assignment is not None
         elapsed = (time.time() - start_time) * 1000.0
 
@@ -242,6 +287,22 @@ class WalkSATAlgorithm(Algorithm):
         best_assign = dict(assignment)
         step = 0
 
+        yield StepResult(
+            step=0,
+            current_solution={str(k): v for k, v in assignment.items()},
+            current_objective=num_clauses - len(unsat),
+            best_solution={str(k): v for k, v in best_assign.items()},
+            best_objective=num_clauses - best_unsat_count,
+            is_improvement=False,
+            is_complete=(len(unsat) == 0),
+            is_optimal=(len(unsat) == 0),
+            feasibility=(len(unsat) == 0),
+            log_message=f"Initialized random truth assignment ({num_clauses - len(unsat)}/{num_clauses} clauses satisfied).",
+            metrics={"unsatisfied_clauses": len(unsat), "satisfied_clauses": num_clauses - len(unsat)},
+            state_data={"unsatisfied_indices": list(unsat)},
+            elapsed_ms=(time.time() - start_time) * 1000.0,
+        )
+
         while unsat and step < max_steps:
             if stop_check and stop_check():
                 break
@@ -279,7 +340,7 @@ class WalkSATAlgorithm(Algorithm):
                 best_unsat_count = len(unsat)
                 best_assign = dict(assignment)
 
-            if step % 10 == 0 or len(unsat) == 0:
+            if step <= 5 or step % 4 == 0 or len(unsat) == 0 or is_imp:
                 elapsed = (time.time() - start_time) * 1000.0
                 yield StepResult(
                     step=step,

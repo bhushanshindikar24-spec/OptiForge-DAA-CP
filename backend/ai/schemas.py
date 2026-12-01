@@ -142,6 +142,7 @@ class ExplainGeneralSolutionResponse(BaseModel):
     translated_from: Optional[str] = None
     translation_failed: bool = False
     # Human-centric structured sections (A-F)
+    problem_question: str = ""
     your_answer: str = ""
     recommended_solution: RecommendedSolutionDetail = Field(default_factory=RecommendedSolutionDetail)
     why_this_solution: str = ""
@@ -188,6 +189,17 @@ class SolveGeneralProblemRequest(BaseModel):
     formulation: Optional[StructuredFormulation] = None
 
 
+class ExecutionStepSnapshot(BaseModel):
+    step: int
+    action: str
+    current_objective: float
+    best_objective: float
+    is_feasible: bool = True
+    is_improvement: bool = False
+    is_optimal: bool = False
+    solution_snapshot: Any = None
+
+
 class SolveGeneralProblemResponse(BaseModel):
     experiment_id: str
     execution_status: Literal["COMPLETED", "TIMEOUT", "INFEASIBLE", "FAILED"]
@@ -214,6 +226,7 @@ class SolveGeneralProblemResponse(BaseModel):
     step_count: int
     metrics: Dict[str, Any] = Field(default_factory=dict)
     logs: List[str] = Field(default_factory=list)
+    step_trace: List[ExecutionStepSnapshot] = Field(default_factory=list)
     visualization_data: Optional[Dict[str, Any]] = None
     comparison_results: Optional[List[Dict[str, Any]]] = None
     explanation: Optional[ExplainGeneralSolutionResponse] = None

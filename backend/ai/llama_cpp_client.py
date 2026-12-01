@@ -361,6 +361,7 @@ class LlamaCppClient:
         max_retries: Optional[int] = None,
         temperature: float = 0.1,
         max_tokens: int = 2048,
+        repeat_penalty: float = 1.08,
     ) -> Dict[str, Any]:
         """
         Sends an OpenAI-compatible chat completion request to local llama.cpp server
@@ -384,6 +385,7 @@ class LlamaCppClient:
                 max_retries=max_retries,
                 temperature=temperature,
                 max_tokens=max_tokens,
+                repeat_penalty=repeat_penalty,
             )
 
     async def _execute_chat_json(
@@ -395,6 +397,7 @@ class LlamaCppClient:
         max_retries: Optional[int],
         temperature: float,
         max_tokens: int,
+        repeat_penalty: float,
     ) -> Dict[str, Any]:
         retries = cfg.max_retries if max_retries is None else max(0, max_retries)
         timeout = httpx.Timeout(cfg.read_timeout, connect=cfg.connect_timeout)
@@ -417,10 +420,12 @@ class LlamaCppClient:
                 "model": cfg.ai_model,
                 "messages": attempt_messages,
                 "stream": False,
+                "cache_prompt": True,
                 "temperature": temperature,
-                "repeat_penalty": 1.05,
+                "repeat_penalty": repeat_penalty,
                 "max_tokens": max_tokens,
                 "response_format": {"type": "json_object"},
+                "chat_template_kwargs": {"enable_thinking": False},
             }
 
             try:

@@ -217,6 +217,7 @@ export interface ExplainGeneralSolutionResponse {
   language?: ExplanationLanguage;
   translated_from?: string | null;
   translation_failed?: boolean;
+  problem_question?: string;
   your_answer?: string;
   recommended_solution?: RecommendedSolutionDetail;
   why_this_solution?: string;
@@ -238,6 +239,17 @@ export type SolutionQualityClassification =
   | 'Heuristic Solution'
   | 'No Valid Solution';
 
+export interface ExecutionStepSnapshot {
+  step: number;
+  action: string;
+  current_objective: number;
+  best_objective: number;
+  is_feasible: boolean;
+  is_improvement: boolean;
+  is_optimal: boolean;
+  solution_snapshot: any;
+}
+
 export interface SolveGeneralProblemResponse {
   experiment_id: string;
   execution_status: 'COMPLETED' | 'TIMEOUT' | 'INFEASIBLE' | 'FAILED';
@@ -258,6 +270,7 @@ export interface SolveGeneralProblemResponse {
   step_count: number;
   metrics: Record<string, any>;
   logs: string[];
+  step_trace?: ExecutionStepSnapshot[];
   visualization_data?: Record<string, any> | null;
   comparison_results?: AlgorithmBenchmarkResult[] | null;
   explanation?: ExplainGeneralSolutionResponse | null;

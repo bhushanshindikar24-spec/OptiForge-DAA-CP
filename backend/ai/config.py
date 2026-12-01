@@ -58,7 +58,7 @@ class AISettings:
     ai_model: str = "qwen3-4b"
     ai_enabled: bool = True
     ai_model_path: str = ""
-    ai_n_gpu_layers: int = 20
+    ai_n_gpu_layers: int = 99
     ai_ctx_size: int = 4096
     connect_timeout: float = 4.0
     read_timeout: float = 150.0
@@ -82,7 +82,7 @@ def get_ai_settings() -> AISettings:
     model = (_get("AI_MODEL", "qwen3-4b") or "qwen3-4b").strip()
     enabled = _parse_bool(_get("AI_ENABLED", "true"), default=True)
     model_path = (_get("AI_MODEL_PATH", "") or "").strip()
-    n_gpu_layers = max(0, _parse_int(_get("AI_N_GPU_LAYERS", "20"), 20))
+    n_gpu_layers = max(0, _parse_int(_get("AI_N_GPU_LAYERS", "99"), 99))
     ctx_size = max(512, _parse_int(_get("AI_CTX_SIZE", "4096"), 4096))
     connect_timeout = _parse_float(_get("AI_CONNECT_TIMEOUT", "4.0"), 4.0)
     read_timeout = _parse_float(_get("AI_READ_TIMEOUT", "150.0"), 150.0)

@@ -22,6 +22,19 @@ import {
 } from 'lucide-react';
 import { useApp } from '../context/AppContext';
 import {
+  ModelSceneCanvas,
+  PROBLEM_PLAIN_DESCRIPTIONS,
+} from '../components/ModelSceneCanvas';
+import { ViewModeToggle } from '../components/ViewModeToggle';
+import { Cube3DAccent } from '../components/Cube3DAccent';
+import { StepByStepPlayback } from '../components/StepByStepPlayback';
+import { AlgorithmComparisonVisual } from '../components/AlgorithmComparisonVisual';
+import { WorkedDerivationSheet } from '../components/WorkedDerivationSheet';
+import {
+  downloadJsonFile,
+  exportGeneralSolutionPdf,
+} from '../utils/reportExporter';
+import {
   AIServiceUnavailableError,
   analyzeGeneralProblem,
   clarifyGeneralProblem,
@@ -43,6 +56,76 @@ const EXPLANATION_LANGUAGES: { id: ExplanationLanguage; label: string; badge: st
   { id: 'mr', label: 'मराठी (Marathi)', badge: 'MR' },
   { id: 'hinglish', label: 'Hinglish', badge: 'HG' },
 ];
+
+const LOCALIZED_EXPLANATION_LABELS: Record<
+  ExplanationLanguage,
+  {
+    panelTitle: string;
+    questionHeading: string;
+    secA: string;
+    secB: string;
+    secC: string;
+    secD: string;
+    secE: string;
+    secF: string;
+    translating: string;
+    loadingDesc: string;
+    refreshBtn: string;
+  }
+> = {
+  en: {
+    panelTitle: 'Plain-Language Interpretation',
+    questionHeading: 'Your Question',
+    secA: 'A. Your Answer',
+    secB: 'B. Recommended Solution',
+    secC: 'C. Why This Solution?',
+    secD: 'D. What This Means in Real Life',
+    secE: 'E. Important Things to Know',
+    secF: 'F. What Should You Do Next?',
+    translating: 'Generating...',
+    loadingDesc: 'Generating plain-language explanation with Qwen3...',
+    refreshBtn: 'Explain / Refresh with Qwen3',
+  },
+  hi: {
+    panelTitle: 'सरल भाषा में व्याख्या (Hindi)',
+    questionHeading: 'आपका प्रश्न / समस्या',
+    secA: 'A. आपका उत्तर',
+    secB: 'B. सुझाया गया समाधान',
+    secC: 'C. यह समाधान क्यों बेहतर है?',
+    secD: 'D. वास्तविक जीवन में इसका अर्थ',
+    secE: 'E. ध्यान रखने योग्य मुख्य बातें',
+    secF: 'F. आगे क्या करें?',
+    translating: 'अनुवाद हो रहा है...',
+    loadingDesc: 'आपका प्रश्न और उत्तर हिन्दी में अनुवाद हो रहा है...',
+    refreshBtn: 'हिन्दी में पुनः समझाएं',
+  },
+  mr: {
+    panelTitle: 'सोप्या भाषेत स्पष्टीकरण (Marathi)',
+    questionHeading: 'तुमचा प्रश्न / समस्या',
+    secA: 'A. तुमचे उत्तर',
+    secB: 'B. सुचवलेले उपाय',
+    secC: 'C. हा उपाय का योग्य आहे?',
+    secD: 'D. प्रत्यक्ष जीवनातील उपयोग',
+    secE: 'E. लक्षात ठेवण्याच्या महत्त्वाच्या गोष्टी',
+    secF: 'F. पुढे काय करावे?',
+    translating: 'भाषांतर होत आहे...',
+    loadingDesc: 'तुमचा प्रश्न आणि उत्तर मराठीत भाषांतरित होत आहे...',
+    refreshBtn: 'मराठीत पुन्हा समजावून सांगा',
+  },
+  hinglish: {
+    panelTitle: 'Aasaan Hinglish Mein Samajh',
+    questionHeading: 'Aapka Sawal / Problem',
+    secA: 'A. Aapka Jawab',
+    secB: 'B. Sahi Solution aur Mukhya Metrics',
+    secC: 'C. Yeh Solution Kyun Best Hai?',
+    secD: 'D. Real Life Mein Iska Matlab',
+    secE: 'E. Dhyan Rakhne Wali Baatein',
+    secF: 'F. Aage Kya Karein?',
+    translating: 'Hinglish ban raha hai...',
+    loadingDesc: 'Aapka sawal aur jawab aasaan Hinglish mein tayar ho raha hai...',
+    refreshBtn: 'Hinglish Mein Refresh Karein',
+  },
+};
 
 type SolverUIState =
   | 'Ready'
@@ -145,12 +228,15 @@ export const GeneralSolverView: React.FC = () => {
 
   // Results
   const [solveResult, setSolveResult] = useState<SolveGeneralProblemResponse | null>(null);
+  const [solvedInstanceData, setSolvedInstanceData] = useState<any>(null);
+  const [previewView3D, setPreviewView3D] = useState<boolean>(true);
   const [selectedLanguage, setSelectedLanguage] = useState<ExplanationLanguage>('en');
   const [explanationsByLang, setExplanationsByLang] = useState<
     Partial<Record<ExplanationLanguage, ExplainGeneralSolutionResponse>>
   >({});
   const [translationError, setTranslationError] = useState<string | null>(null);
   const [isExplaining, setIsExplaining] = useState<boolean>(false);
+  const [busySeconds, setBusySeconds] = useState<number>(0);
 
   const refreshAIStatus = async () => {
     try {
@@ -175,7 +261,7 @@ export const GeneralSolverView: React.FC = () => {
         message: err?.message || 'Unable to verify local llama.cpp AI status from backend.',
         setup_instructions: [
           'Download llama.cpp Windows CUDA/CPU build from https://github.com/ggml-org/llama.cpp/releases',
-          'Start server: llama-server -m ./models/Qwen3-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --alias qwen3-4b -c 4096 -ngl 20',
+          'Start server: llama-server -m ./models/Qwen3-4B-Q4_K_M.gguf --host 127.0.0.1 --port 8080 --alias qwen3-4b -c 2048 -ngl 99 -fa on',
         ],
       });
     } finally {
@@ -203,6 +289,7 @@ export const GeneralSolverView: React.FC = () => {
   const applyAnalysisResponse = (res: AnalyzeResponse) => {
     setAnalysis(res);
     setSolveResult(null);
+    setSolvedInstanceData(null);
     setExplanationsByLang({});
     setTranslationError(null);
     setSelectedLanguage('en');
@@ -322,8 +409,16 @@ export const GeneralSolverView: React.FC = () => {
     }
   };
 
-  const handleSolve = async () => {
+  const handleSolve = async (overrideAlgorithmId?: string) => {
     if (!analysis?.formulation?.problem_id || !analysis.supported) return;
+
+    const targetAlgorithmId =
+      typeof overrideAlgorithmId === 'string' && overrideAlgorithmId.length > 0
+        ? overrideAlgorithmId
+        : preferredAlgId;
+    if (typeof overrideAlgorithmId === 'string' && overrideAlgorithmId.length > 0) {
+      setPreferredAlgId(overrideAlgorithmId);
+    }
 
     let instanceObj: Record<string, any>;
     try {
@@ -348,15 +443,17 @@ export const GeneralSolverView: React.FC = () => {
         session_id: analysis.session_id,
         problem_id: analysis.formulation.problem_id,
         instance: instanceObj,
-        preferred_algorithm_id: preferredAlgId || null,
+        preferred_algorithm_id: targetAlgorithmId || null,
         run_comparison: runComparison,
-        auto_explain: autoExplain && aiStatus?.status_code === 'ready',
+        // Never block algorithm execution waiting on LLM narrative; fetch AI explanation non-blocking below
+        auto_explain: false,
         explanation_language: 'en',
         problem_text: problemText,
         formulation: analysis.formulation,
       });
 
       setSolveResult(result);
+      setSolvedInstanceData(instanceObj);
       if (result.explanation) {
         const expLang: ExplanationLanguage = result.explanation.language || 'en';
         if (result.explanation.explanation_available) {
@@ -374,6 +471,11 @@ export const GeneralSolverView: React.FC = () => {
       }
 
       showToast(`Executed ${result.selection.selected_algorithm_name}`);
+
+      // Fire background Qwen3 explanation cleanly so results + 3D/2D + math sheet appear in < 1s
+      if (autoExplain && aiStatus?.status_code === 'ready' && result.is_feasible) {
+        void requestExplanation('en', false, result);
+      }
     } catch (err: any) {
       setUiState('Execution error');
       setErrorMsg(err.message || 'Optimization execution error.');
@@ -383,14 +485,16 @@ export const GeneralSolverView: React.FC = () => {
 
   const requestExplanation = async (
     targetLang: ExplanationLanguage,
-    forceRefresh: boolean = false
+    forceRefresh: boolean = false,
+    overrideSolve?: SolveGeneralProblemResponse
   ) => {
-    if (!solveResult || !solveResult.experiment_id) return;
+    const activeSolve = overrideSolve || solveResult;
+    if (!activeSolve || !activeSolve.experiment_id) return;
     const baseEnglish =
       explanationsByLang.en ||
-      (solveResult.explanation?.explanation_available &&
-      (solveResult.explanation.language || 'en') === 'en'
-        ? solveResult.explanation
+      (activeSolve.explanation?.explanation_available &&
+      (activeSolve.explanation.language || 'en') === 'en'
+        ? activeSolve.explanation
         : null);
 
     // Client cache hit when switching language without forceRefresh -> 0 network/solver calls
@@ -401,21 +505,22 @@ export const GeneralSolverView: React.FC = () => {
     }
 
     setTranslationError(null);
+    setSelectedLanguage(targetLang);
     setIsExplaining(true);
     try {
       const exp = await explainGeneralSolution({
-        experiment_id: solveResult.experiment_id,
+        experiment_id: activeSolve.experiment_id,
         problem_description:
-          problemText || analysis?.formulation?.problem_description || solveResult.problem_name,
+          problemText || analysis?.formulation?.problem_description || activeSolve.problem_name,
         language: targetLang,
         source_explanation: targetLang !== 'en' ? baseEnglish : null,
         force_refresh: forceRefresh,
-        problem_id: solveResult.problem_id,
-        selected_algorithm_id: solveResult.selection.selected_algorithm_id,
-        objective_value: solveResult.objective_value,
-        is_feasible: solveResult.is_feasible,
-        is_optimal: solveResult.is_optimal_proven,
-        solution_quality_classification: solveResult.solution_quality_classification,
+        problem_id: activeSolve.problem_id,
+        selected_algorithm_id: activeSolve.selection.selected_algorithm_id,
+        objective_value: activeSolve.objective_value,
+        is_feasible: activeSolve.is_feasible,
+        is_optimal: activeSolve.is_optimal_proven,
+        solution_quality_classification: activeSolve.solution_quality_classification,
       });
 
       if (exp.explanation_available) {
@@ -444,7 +549,7 @@ export const GeneralSolverView: React.FC = () => {
         setExplanationsByLang((prev) => ({
           ...prev,
           [targetLang]: {
-            experiment_id: solveResult.experiment_id,
+            experiment_id: activeSolve.experiment_id,
             provenance_verified: false,
             explanation_available: false,
             language: targetLang,
@@ -495,6 +600,7 @@ export const GeneralSolverView: React.FC = () => {
     setStructuredJsonText('');
     setAnalysis(null);
     setSolveResult(null);
+    setSolvedInstanceData(null);
     setExplanationsByLang({});
     setTranslationError(null);
     setSelectedLanguage('en');
@@ -510,12 +616,48 @@ export const GeneralSolverView: React.FC = () => {
     (selectedLanguage === 'en' ? solveResult?.explanation || null : explanationsByLang.en || solveResult?.explanation || null);
   const isBusy = uiState === 'Analyzing' || uiState === 'Executing';
 
-  const handleDownloadReport = (format: 'txt' | 'json') => {
+  useEffect(() => {
+    if (!isBusy && !isExplaining) {
+      setBusySeconds(0);
+      return;
+    }
+    setBusySeconds(0);
+    const id = window.setInterval(() => setBusySeconds((s) => s + 1), 1000);
+    return () => window.clearInterval(id);
+  }, [isBusy, isExplaining]);
+
+  const previewInstanceObj = (() => {
+    if (editableInstanceJson.trim()) {
+      try {
+        return JSON.parse(editableInstanceJson);
+      } catch {
+        return analysis?.formulation?.input_data || null;
+      }
+    }
+    return analysis?.formulation?.input_data || null;
+  })();
+
+  const handleDownloadReport = (format: 'txt' | 'json' | 'pdf') => {
     if (!solveResult) return;
     const expLang = activeExplanation?.language || selectedLanguage || 'en';
     const langMeta = EXPLANATION_LANGUAGES.find((l) => l.id === expLang)?.label || expLang;
     const baseName = `optiforge-${solveResult.problem_id}-${solveResult.experiment_id}-${expLang}-report`;
     const origDesc = problemText || analysis?.formulation?.problem_description || '';
+
+    if (format === 'pdf') {
+      exportGeneralSolutionPdf({
+        filename: `${baseName}.pdf`,
+        solveResult,
+        analysis,
+        activeExplanation,
+        explanationLanguageLabel: langMeta,
+        problemText,
+        rawNumericalNotes,
+        instance: solvedInstanceData || previewInstanceObj,
+      });
+      showToast(`Downloaded ${baseName}.pdf`);
+      return;
+    }
 
     if (format === 'json') {
       const payload = {
@@ -537,23 +679,14 @@ export const GeneralSolverView: React.FC = () => {
         selection: solveResult.selection,
         elapsed_ms: solveResult.elapsed_ms,
         step_count: solveResult.step_count,
+        instance: solvedInstanceData || previewInstanceObj || null,
         solution: solveResult.solution,
         validation_details: solveResult.validation_details,
         comparison_results: solveResult.comparison_results || [],
         explanation: activeExplanation || null,
         logs: solveResult.logs || [],
       };
-      const blob = new Blob([JSON.stringify(payload, null, 2)], {
-        type: 'application/json;charset=utf-8;',
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `${baseName}.json`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
+      downloadJsonFile(payload, `${baseName}.json`);
       showToast(`Downloaded ${baseName}.json`);
       return;
     }
@@ -760,24 +893,25 @@ export const GeneralSolverView: React.FC = () => {
   return (
     <div className="space-y-10 animate-in fade-in duration-300">
       {/* 1. Header Banner */}
-      <section className="bg-white rounded-3xl border border-surface-200 p-8 sm:p-12 shadow-clean flex flex-col lg:flex-row lg:items-center justify-between gap-6">
-        <div className="space-y-4 max-w-3xl">
+      <section className="hero-grid-bg rounded-3xl border border-surface-200 p-7 sm:p-10 shadow-clean flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+        <div className="space-y-3 max-w-3xl">
           <div className="flex flex-wrap items-center gap-3">
-            <span className="text-sm font-sans font-medium text-blue bg-blue-50 px-4 py-1.5 rounded-full border border-blue-100 inline-flex items-center space-x-2">
+            <span className="text-xs sm:text-sm font-sans font-medium text-blue bg-blue-50 px-4 py-1.5 rounded-full border border-blue-100 inline-flex items-center space-x-2">
               <Sparkles className="w-4 h-4" />
               <span>Hybrid AI + DAA Pipeline</span>
             </span>
-            <span className={`text-sm font-sans font-medium px-4 py-1.5 rounded-full border ${statusBadgeStyle()}`}>
+            <span className={`text-xs sm:text-sm font-sans font-medium px-4 py-1.5 rounded-full border ${statusBadgeStyle()}`}>
               State: {uiState}
             </span>
+            <Cube3DAccent size={28} />
           </div>
 
-          <h1 className="font-serif text-6xl sm:text-7xl font-bold text-black tracking-tight">
+          <h1 className="font-serif text-5xl sm:text-6xl font-bold text-black tracking-tight">
             General Problem Solver
           </h1>
 
-          <p className="text-xl text-slate-600 font-sans font-light leading-relaxed">
-            Describe a real-world optimization problem in plain English. Local Qwen3 4B formulates it into an OptiForge problem adapter, our Random Forest + deterministic eligibility layer selects a valid solver, and Python computes, validates, and classifies exact, approximation, or heuristic results honestly.
+          <p className="text-base sm:text-lg text-slate-600 font-sans font-light leading-relaxed">
+            Type any optimization problem in plain text — local Qwen3 structures the math, Python solves it step by step in interactive 3D &amp; 2D, and alternate algorithms run in one click.
           </p>
         </div>
 
@@ -993,7 +1127,11 @@ export const GeneralSolverView: React.FC = () => {
             ) : (
               <Brain className="w-5 h-5" />
             )}
-            <span>{uiState === 'Analyzing' ? 'Analyzing with Qwen3 4B...' : 'Analyze Problem'}</span>
+            <span>
+              {uiState === 'Analyzing'
+                ? `Analyzing with Qwen3 4B... (${busySeconds}s)`
+                : 'Analyze Problem'}
+            </span>
           </button>
         </div>
       </section>
@@ -1055,43 +1193,62 @@ export const GeneralSolverView: React.FC = () => {
             </div>
           </div>
 
-          {/* Objective, Variables, Constraints */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-2">
-              <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                Objective ({analysis.formulation.optimization_type})
+          {/* Visual Formulation Summary Cards (Trimmed Prose + Collapsible Raw JSON) */}
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="p-5 rounded-2xl bg-surface-50 border border-surface-200 space-y-1.5">
+              <div className="text-xs font-sans font-semibold uppercase tracking-wider text-blue">
+                Goal ({analysis.formulation.optimization_type})
               </div>
-              <p className="text-base font-sans text-black leading-relaxed">
+              <p className="text-sm sm:text-base font-sans font-medium text-black leading-snug">
                 {analysis.formulation.objective}
               </p>
             </div>
 
-            <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-2">
+            <div className="p-5 rounded-2xl bg-surface-50 border border-surface-200 space-y-1.5">
               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                Extracted Variables
+                Mapped Optimization Family
               </div>
-              <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap break-words">
-                {JSON.stringify(analysis.formulation.variables, null, 2)}
-              </pre>
+              <div className="font-serif text-2xl font-bold text-black">
+                {analysis.formulation.problem_type}
+              </div>
+              <div className="text-xs font-sans text-slate-600">
+                {analysis.formulation.candidate_algorithms?.length || 0} candidate solver(s) compatible
+              </div>
             </div>
 
-            <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-2">
+            <div className="p-5 rounded-2xl bg-surface-50 border border-surface-200 space-y-1.5">
               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                Constraints & Validation
+                Adapter Schema Validation
               </div>
-              <pre className="text-xs font-mono text-slate-800 whitespace-pre-wrap break-words">
-                {JSON.stringify(analysis.formulation.constraints, null, 2)}
-              </pre>
-              <div className="pt-2 text-xs font-sans">
-                Adapter Schema Check:{' '}
-                <strong className={analysis.adapter_validation.is_valid ? 'text-emerald-700' : 'text-amber-700'}>
-                  {analysis.adapter_validation.is_valid
-                    ? 'Valid & Complete'
-                    : analysis.adapter_validation.error || 'Incomplete input'}
-                </strong>
+              <div
+                className={`text-lg font-serif font-bold ${
+                  analysis.adapter_validation.is_valid ? 'text-emerald-700' : 'text-amber-700'
+                }`}
+              >
+                {analysis.adapter_validation.is_valid
+                  ? 'Valid & Complete'
+                  : analysis.adapter_validation.error || 'Incomplete input'}
+              </div>
+              <div className="text-xs font-sans text-slate-500">
+                Deterministic constraint check passed
               </div>
             </div>
           </div>
+
+          <details className="text-xs font-sans text-slate-500">
+            <summary className="cursor-pointer hover:text-black font-medium inline-flex items-center gap-1.5">
+              <Terminal className="w-3.5 h-3.5" />
+              <span>View Raw Variables &amp; Constraints JSON</span>
+            </summary>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-3">
+              <pre className="p-4 rounded-2xl bg-surface-50 border border-surface-200 font-mono text-slate-800 whitespace-pre-wrap break-words">
+                {JSON.stringify(analysis.formulation.variables, null, 2)}
+              </pre>
+              <pre className="p-4 rounded-2xl bg-surface-50 border border-surface-200 font-mono text-slate-800 whitespace-pre-wrap break-words">
+                {JSON.stringify(analysis.formulation.constraints, null, 2)}
+              </pre>
+            </div>
+          </details>
 
           {/* Clarification Workflow Section */}
           {analysis.analysis_status === 'clarification_required' && (
@@ -1267,10 +1424,39 @@ export const GeneralSolverView: React.FC = () => {
                 )}
               </div>
 
+              {/* Extracted Problem Visual Preview (3D / 2D) */}
+              {analysis.formulation?.problem_id && previewInstanceObj && (
+                <div
+                  data-testid="general-solver-analysis-visualizer"
+                  className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-4"
+                >
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
+                      Extracted Problem Structure ({analysis.formulation.problem_type || analysis.formulation.problem_id})
+                    </div>
+                  </div>
+                  <ViewModeToggle
+                    view3D={previewView3D}
+                    onChange={setPreviewView3D}
+                    subtitle={PROBLEM_PLAIN_DESCRIPTIONS[analysis.formulation.problem_id] || '2D Blueprint of extracted problem'}
+                  />
+                  <div className="rounded-2xl overflow-hidden border border-surface-200 bg-white">
+                    <ModelSceneCanvas
+                      problemId={analysis.formulation.problem_id}
+                      mode={previewView3D ? '3d' : '2d'}
+                      instance={previewInstanceObj}
+                      height={260}
+                      compact={false}
+                      interactiveDrag={previewView3D}
+                    />
+                  </div>
+                </div>
+              )}
+
               {/* Execute Solution Button */}
               <div className="flex flex-wrap items-center gap-4">
                 <button
-                  onClick={handleSolve}
+                  onClick={() => handleSolve()}
                   disabled={isBusy}
                   className="px-10 py-4 rounded-full bg-blue hover:bg-blue-700 text-white font-sans text-lg font-medium transition-all shadow-clean flex items-center space-x-2.5 disabled:opacity-50"
                 >
@@ -1380,164 +1566,114 @@ export const GeneralSolverView: React.FC = () => {
               </div>
             </div>
 
-            {/* Termination & Complexity Transparency */}
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-3">
-                <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500 flex items-center space-x-1.5">
-                  <Cpu className="w-4 h-4 text-blue" />
-                  <span>Theoretical Complexity vs. Optimality Status</span>
-                </div>
-                <div className="grid grid-cols-2 gap-3 text-sm font-sans">
-                  <div>
-                    <span className="text-slate-500">Theoretical Time:</span>{' '}
-                    <span className="font-mono font-semibold text-black">{solveResult.selection.time_complexity}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Theoretical Space:</span>{' '}
-                    <span className="font-mono font-semibold text-black">{solveResult.selection.space_complexity}</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Measured Wall Time:</span>{' '}
-                    <span className="font-mono font-semibold text-blue">{solveResult.elapsed_ms.toFixed(2)} ms</span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Algorithm Class:</span>{' '}
-                    <span className="font-medium text-black capitalize">
-                      {solveResult.selection.selected_algorithm_type.replace(/_/g, ' ')}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Constraint Validation:</span>{' '}
-                    <span className={`font-semibold ${solveResult.is_feasible ? 'text-emerald-700' : 'text-rose-700'}`}>
-                      {solveResult.is_feasible ? 'Valid' : 'Failed'}
-                    </span>
-                  </div>
-                  <div>
-                    <span className="text-slate-500">Optimality Status:</span>{' '}
-                    <span className="font-semibold text-black">
-                      {solveResult.solution_quality_classification}
-                    </span>
-                  </div>
-                </div>
-                <div className="text-xs font-mono text-slate-500 pt-1">
-                  Verified Execution ID: {solveResult.experiment_id}
-                </div>
-                <div className="text-sm font-sans text-slate-700 pt-2 border-t border-surface-200">
-                  <strong className="text-black">Termination Reason:</strong> {solveResult.termination_reason}
-                </div>
-                {solveResult.validation_error && (
-                  <div className="text-sm font-sans text-rose-700 font-medium">
-                    Constraint Violation: {solveResult.validation_error}
-                  </div>
-                )}
-              </div>
+            {/* Interactive Step-by-Step Solving Playback + 3D & 2D Visualizer */}
+            <StepByStepPlayback
+              problemId={solveResult.problem_id}
+              problemName={solveResult.problem_name}
+              objectiveType={solveResult.objective_type}
+              instance={solvedInstanceData || previewInstanceObj}
+              finalSolution={solveResult.solution}
+              finalObjective={solveResult.objective_value}
+              isFeasible={solveResult.is_feasible}
+              stepTrace={solveResult.step_trace}
+              fallbackLogs={solveResult.logs}
+            />
 
-              {/* Computed Solution Payload */}
-              <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-3">
-                <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                  Computed Solution & Validation Metrics
-                </div>
-                <pre className="text-xs font-mono text-black bg-white p-4 rounded-xl border border-surface-200 max-h-48 overflow-auto">
-                  {JSON.stringify(
-                    {
-                      solution: solveResult.solution,
-                      validation_details: solveResult.validation_details,
-                    },
-                    null,
-                    2
-                  )}
-                </pre>
-              </div>
-            </div>
+            {/* Textbook-Style Step-by-Step Mathematical Derivation Sheet */}
+            <WorkedDerivationSheet
+              problemId={solveResult.problem_id}
+              algorithmId={solveResult.selection.selected_algorithm_id}
+              algorithmName={solveResult.selection.selected_algorithm_name}
+              instance={solvedInstanceData || previewInstanceObj}
+              solution={solveResult.solution}
+              objectiveValue={solveResult.objective_value}
+              stepTrace={solveResult.step_trace}
+              defaultOpen
+            />
 
-            {/* Deterministic Eligibility Audit */}
-            <div className="space-y-3">
-              <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                Algorithm Eligibility & Rejected Alternatives Audit
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {solveResult.selection.eligibility_checks.map((chk) => {
-                  const isChosen = chk.algorithm_id === solveResult.selection.selected_algorithm_id;
-                  return (
-                    <div
-                      key={chk.algorithm_id}
-                      className={`p-5 rounded-2xl border ${
-                        isChosen
-                          ? 'bg-blue-50/70 border-blue'
-                          : chk.eligible
-                            ? 'bg-surface-50 border-surface-200'
-                            : 'bg-rose-50/50 border-rose-200'
-                      }`}
-                    >
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-serif text-xl font-bold text-black">{chk.name}</span>
-                        <span
-                          className={`text-xs px-2.5 py-0.5 rounded-full font-medium ${
-                            isChosen
-                              ? 'bg-blue text-white'
-                              : chk.eligible
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-rose-100 text-rose-800'
-                          }`}
-                        >
-                          {isChosen ? 'Selected' : chk.eligible ? 'Eligible' : 'Rejected'}
-                        </span>
-                      </div>
-                      <div className="text-xs font-mono text-slate-500 mt-2">
-                        {chk.algorithm_type} • {chk.time_complexity}
-                      </div>
-                      {chk.rejection_reason && (
-                        <div className="text-xs font-sans text-rose-700 mt-2">
-                          {chk.rejection_reason}
-                        </div>
-                      )}
+            {/* Visual Why-Better Reasoning + Interactive Bars + Executable Alternate Methods */}
+            <AlgorithmComparisonVisual
+              selection={solveResult.selection}
+              objectiveType={solveResult.objective_type}
+              objectiveValue={solveResult.objective_value}
+              elapsedMs={solveResult.elapsed_ms}
+              isOptimalProven={solveResult.is_optimal_proven}
+              comparisonResults={solveResult.comparison_results}
+              isBusy={isBusy}
+              onExecuteAlgorithm={(algId) => handleSolve(algId)}
+            />
+
+            {/* Collapsible Raw JSON & Technical Termination Details */}
+            <details className="pt-2">
+              <summary className="cursor-pointer text-sm font-sans font-medium text-slate-500 hover:text-black inline-flex items-center space-x-2">
+                <Cpu className="w-4 h-4" />
+                <span>Technical Complexity, Termination &amp; Raw Output JSON</span>
+              </summary>
+              <div className="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-6">
+                <div className="p-5 rounded-2xl bg-surface-50 border border-surface-200 space-y-3">
+                  <div className="grid grid-cols-2 gap-3 text-xs sm:text-sm font-sans">
+                    <div>
+                      <span className="text-slate-500">Time:</span>{' '}
+                      <span className="font-mono font-semibold text-black">{solveResult.selection.time_complexity}</span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div>
+                      <span className="text-slate-500">Space:</span>{' '}
+                      <span className="font-mono font-semibold text-black">{solveResult.selection.space_complexity}</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Runtime:</span>{' '}
+                      <span className="font-mono font-semibold text-blue">{solveResult.elapsed_ms.toFixed(2)} ms</span>
+                    </div>
+                    <div>
+                      <span className="text-slate-500">Class:</span>{' '}
+                      <span className="font-medium text-black capitalize">
+                        {solveResult.selection.selected_algorithm_type.replace(/_/g, ' ')}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="text-xs font-mono text-slate-500">
+                    Execution ID: {solveResult.experiment_id}
+                  </div>
+                  <div className="text-xs sm:text-sm font-sans text-slate-700 pt-2 border-t border-surface-200">
+                    <strong className="text-black">Termination:</strong> {solveResult.termination_reason}
+                  </div>
+                  {solveResult.validation_error && (
+                    <div className="text-xs sm:text-sm font-sans text-rose-700 font-medium">
+                      Violation: {solveResult.validation_error}
+                    </div>
+                  )}
+                </div>
 
-            {/* Comparative Table Across Eligible Solvers */}
-            {solveResult.comparison_results && solveResult.comparison_results.length > 0 && (
-              <div className="space-y-3 pt-4 border-t border-surface-100">
-                <h3 className="font-serif text-3xl font-bold text-black">
-                  Head-to-Head Eligible Solver Comparison
-                </h3>
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left font-sans text-sm border-collapse">
-                    <thead>
-                      <tr className="border-b border-surface-200 text-slate-500 uppercase text-xs">
-                        <th className="py-3 px-4">Algorithm</th>
-                        <th className="py-3 px-4">Type</th>
-                        <th className="py-3 px-4 text-right">Objective</th>
-                        <th className="py-3 px-4 text-right">Runtime</th>
-                        <th className="py-3 px-4 text-right">Feasible</th>
-                        <th className="py-3 px-4 text-right">Opt. Gap</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-surface-100">
-                      {solveResult.comparison_results.map((r, i) => (
-                        <tr key={i} className="hover:bg-surface-50">
-                          <td className="py-3 px-4 font-serif text-lg font-bold text-black">{r.algorithm_name}</td>
-                          <td className="py-3 px-4">{r.algorithm_type}</td>
-                          <td className="py-3 px-4 text-right font-mono font-semibold">{r.best_objective.toFixed(2)}</td>
-                          <td className="py-3 px-4 text-right font-mono">{r.mean_runtime_ms.toFixed(2)} ms</td>
-                          <td className="py-3 px-4 text-right">{(r.feasibility_rate * 100).toFixed(0)}%</td>
-                          <td className="py-3 px-4 text-right font-mono text-blue">
-                            {r.optimality_gap_percent !== null && r.optimality_gap_percent !== undefined
-                              ? `${r.optimality_gap_percent.toFixed(2)}%`
-                              : '—'}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="p-5 rounded-2xl bg-surface-50 border border-surface-200 space-y-2">
+                  <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
+                    Computed Solution &amp; Validation JSON
+                  </div>
+                  <pre className="text-xs font-mono text-black bg-white p-3.5 rounded-xl border border-surface-200 max-h-44 overflow-auto">
+                    {JSON.stringify(
+                      {
+                        solution: solveResult.solution,
+                        validation_details: solveResult.validation_details,
+                      },
+                      null,
+                      2
+                    )}
+                  </pre>
                 </div>
               </div>
-            )}
+            </details>
           </div>
 
           {/* Grounded AI Result Explanation Panel */}
+          {(() => {
+            const uiLang =
+              LOCALIZED_EXPLANATION_LABELS[selectedLanguage] ||
+              LOCALIZED_EXPLANATION_LABELS.en;
+            const isWaitingOnLang =
+              isExplaining &&
+              (!explanationsByLang[selectedLanguage] ||
+                !explanationsByLang[selectedLanguage]?.explanation_available);
+
+            return (
           <div className="bg-white rounded-3xl border border-surface-200 p-8 sm:p-10 shadow-clean space-y-6">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-surface-100 pb-5">
               <div>
@@ -1545,7 +1681,7 @@ export const GeneralSolverView: React.FC = () => {
                   4. Qwen3 Grounded Explanation
                 </span>
                 <h3 className="font-serif text-4xl font-bold text-black mt-1">
-                  Plain-Language Interpretation
+                  {uiLang.panelTitle}
                 </h3>
               </div>
 
@@ -1588,7 +1724,7 @@ export const GeneralSolverView: React.FC = () => {
                   className="px-6 py-3 rounded-full bg-surface-100 hover:bg-surface-200 border border-surface-200 text-black text-sm font-sans font-medium flex items-center space-x-2 transition-colors"
                 >
                   {isExplaining ? <Loader2 className="w-4 h-4 animate-spin text-blue" /> : <Sparkles className="w-4 h-4 text-blue" />}
-                  <span>{isExplaining ? 'Generating...' : 'Explain / Refresh with Qwen3'}</span>
+                  <span>{isExplaining ? `${uiLang.translating} (${busySeconds}s)` : uiLang.refreshBtn}</span>
                 </button>
               </div>
             </div>
@@ -1600,7 +1736,17 @@ export const GeneralSolverView: React.FC = () => {
               </div>
             )}
 
-            {activeExplanation ? (
+            {isWaitingOnLang ? (
+              <div className="p-6 rounded-2xl bg-blue-50/50 border border-blue-100 flex items-center gap-3 text-sm sm:text-base font-sans text-slate-800">
+                <Loader2 className="w-5 h-5 animate-spin text-blue shrink-0" />
+                <div>
+                  <div className="font-semibold text-black">{uiLang.loadingDesc}</div>
+                  <div className="text-xs text-slate-500 mt-0.5">
+                    Elapsed: {busySeconds}s — cached instantly once loaded so switching back takes 0ms.
+                  </div>
+                </div>
+              </div>
+            ) : activeExplanation ? (
               activeExplanation.explanation_available ? (
                 (() => {
                   const yourAnswer = activeExplanation.your_answer || activeExplanation.summary;
@@ -1618,14 +1764,27 @@ export const GeneralSolverView: React.FC = () => {
                       ? activeExplanation.important_things_to_know
                       : activeExplanation.limitations_and_alternatives || [];
                   const nextSteps = activeExplanation.next_steps || [];
+                  const shownQuestion =
+                    activeExplanation.problem_question ||
+                    (selectedLanguage === 'en'
+                      ? problemText || analysis?.formulation?.problem_description || ''
+                      : '');
 
                   return (
                     <div className="space-y-6">
-                      {/* A. YOUR ANSWER */}
-                      <div className="p-6 rounded-2xl bg-blue-50/40 border border-blue-100 space-y-2">
+                      {/* Translated Problem Question Context + A. YOUR ANSWER */}
+                      <div className="p-6 rounded-2xl bg-blue-50/40 border border-blue-100 space-y-3">
+                        {shownQuestion && (
+                          <div className="pb-2.5 border-b border-blue-100/80 text-xs sm:text-sm font-sans text-slate-700">
+                            <span className="font-semibold text-blue uppercase tracking-wider text-[11px] mr-2">
+                              {uiLang.questionHeading}:
+                            </span>
+                            <span>{shownQuestion}</span>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-xs font-sans font-semibold uppercase tracking-wider text-blue">
-                            A. Your Answer
+                            {uiLang.secA}
                           </span>
                           <span className="text-xs font-sans font-medium px-2.5 py-0.5 rounded-full bg-white border border-blue-100 text-slate-600">
                             {EXPLANATION_LANGUAGES.find((l) => l.id === (activeExplanation.language || 'en'))?.label || 'English'}
@@ -1639,7 +1798,7 @@ export const GeneralSolverView: React.FC = () => {
                       {/* B. RECOMMENDED SOLUTION */}
                       <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-4">
                         <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                          B. Recommended Solution
+                          {uiLang.secB}
                         </div>
                         {keyMetrics.length > 0 && (
                           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
@@ -1671,7 +1830,7 @@ export const GeneralSolverView: React.FC = () => {
                           {whySolution && (
                             <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-2.5">
                               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                                C. Why This Solution?
+                                {uiLang.secC}
                               </div>
                               <p className="text-sm font-sans text-slate-700 leading-relaxed">
                                 {whySolution}
@@ -1682,7 +1841,7 @@ export const GeneralSolverView: React.FC = () => {
                           {whatMeans && (
                             <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-2.5">
                               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                                D. What This Means in Real Life
+                                {uiLang.secD}
                               </div>
                               <p className="text-sm font-sans text-slate-700 leading-relaxed">
                                 {whatMeans}
@@ -1698,7 +1857,7 @@ export const GeneralSolverView: React.FC = () => {
                           {importantList.length > 0 && (
                             <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-3">
                               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                                E. Important Things to Know
+                                {uiLang.secE}
                               </div>
                               <ul className="space-y-2 text-sm font-sans text-slate-700 list-disc pl-5 leading-relaxed">
                                 {importantList.map((item, idx) => (
@@ -1711,7 +1870,7 @@ export const GeneralSolverView: React.FC = () => {
                           {nextSteps.length > 0 && (
                             <div className="p-6 rounded-2xl bg-surface-50 border border-surface-200 space-y-3">
                               <div className="text-xs font-sans font-semibold uppercase tracking-wider text-slate-500">
-                                F. What Should You Do Next?
+                                {uiLang.secF}
                               </div>
                               <ul className="space-y-2 text-sm font-sans text-slate-700 list-disc pl-5 leading-relaxed">
                                 {nextSteps.map((step, idx) => (
@@ -1793,28 +1952,38 @@ export const GeneralSolverView: React.FC = () => {
             {/* User Report Export Bar */}
             <div className="pt-5 border-t border-surface-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="text-xs font-sans text-slate-500">
-                Save the verified answer, solution breakdown, and localized explanation for sharing or submission.
+                Save the verified answer, step-by-step derivation, comparison, and explanation as PDF, JSON, or TXT.
               </div>
               <div className="flex flex-wrap items-center gap-2.5">
                 <button
                   type="button"
-                  onClick={() => handleDownloadReport('txt')}
+                  onClick={() => handleDownloadReport('pdf')}
                   className="px-4 py-2 rounded-full bg-blue hover:bg-blue-700 text-white text-xs font-sans font-medium inline-flex items-center space-x-1.5 transition-colors shadow-sm"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Download Report (.txt)</span>
+                  <span>Download PDF (.pdf)</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => handleDownloadReport('json')}
+                  className="px-4 py-2 rounded-full bg-black hover:bg-slate-800 text-white text-xs font-sans font-medium inline-flex items-center space-x-1.5 transition-colors shadow-sm"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  <span>Download JSON (.json)</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDownloadReport('txt')}
                   className="px-4 py-2 rounded-full bg-surface-100 hover:bg-surface-200 border border-surface-200 text-black text-xs font-sans font-medium inline-flex items-center space-x-1.5 transition-colors"
                 >
                   <Download className="w-3.5 h-3.5" />
-                  <span>Download JSON</span>
+                  <span>Download Report (.txt)</span>
                 </button>
               </div>
             </div>
           </div>
+            );
+          })()}
         </section>
       )}
     </div>

@@ -182,6 +182,8 @@ class BacktrackingGraphColoring(Algorithm):
             if time.time() - start_time > time_limit_sec or step >= max_steps:
                 break
 
+            attempt_steps: List[StepResult] = []
+
             # Search with target_k
             def backtrack(idx: int) -> bool:
                 nonlocal step
@@ -201,6 +203,24 @@ class BacktrackingGraphColoring(Algorithm):
                     if c not in forbidden:
                         colors[u] = c
                         step += 1
+                        if len(attempt_steps) < 20:
+                            attempt_steps.append(
+                                StepResult(
+                                    step=step,
+                                    current_solution=dict(colors),
+                                    current_objective=target_k,
+                                    best_solution=dict(colors),
+                                    best_objective=target_k,
+                                    is_improvement=False,
+                                    is_complete=False,
+                                    is_optimal=False,
+                                    feasibility=False,
+                                    log_message=f"Trying k={target_k}: assigned vertex {u} -> color {c}",
+                                    metrics={"colored_vertices": len(colors), "attempted_k": target_k},
+                                    state_data={"colors": dict(colors)},
+                                    elapsed_ms=(time.time() - start_time) * 1000.0,
+                                )
+                            )
                         if backtrack(idx + 1):
                             return True
                         del colors[u]
@@ -212,6 +232,8 @@ class BacktrackingGraphColoring(Algorithm):
             elapsed = (time.time() - start_time) * 1000.0
 
             if success:
+                for ev in attempt_steps:
+                    yield ev
                 best_k = target_k
                 best_sol = dict(colors)
                 found_valid = True
@@ -322,6 +344,22 @@ class MinConflictsGraphColoring(Algorithm):
         best_conflicts = len(conflicts)
         best_sol = dict(colors)
 
+        yield StepResult(
+            step=0,
+            current_solution=dict(colors),
+            current_objective=k,
+            best_solution=dict(best_sol),
+            best_objective=k,
+            is_improvement=False,
+            is_complete=(best_conflicts == 0),
+            is_optimal=False,
+            feasibility=(best_conflicts == 0),
+            log_message=f"Initialized graph with k={k} colors ({best_conflicts} neighbor conflict(s)).",
+            metrics={"conflicts": best_conflicts, "k_colors": k},
+            state_data={"colors": dict(colors), "conflicting_edges": list(conflicts)},
+            elapsed_ms=(time.time() - start_time) * 1000.0,
+        )
+
         step = 0
         while conflicts and step < max_steps:
             if stop_check and stop_check():
@@ -351,7 +389,7 @@ class MinConflictsGraphColoring(Algorithm):
                 best_conflicts = num_conflicts
                 best_sol = dict(colors)
 
-            if step % 5 == 0 or num_conflicts == 0 or is_imp:
+            if step <= 6 or step % 3 == 0 or num_conflicts == 0 or is_imp:
                 elapsed = (time.time() - start_time) * 1000.0
                 yield StepResult(
                     step=step,

@@ -17,6 +17,7 @@ import {
   PROBLEM_PLAIN_DESCRIPTIONS,
   RenderMode,
 } from '../components/ModelSceneCanvas';
+import { Cube3DAccent } from '../components/Cube3DAccent';
 
 interface HeroShowcaseItem {
   id: string;
@@ -92,9 +93,12 @@ export const OverviewView: React.FC = () => {
         <div className="relative z-10 grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-10 items-center">
           {/* Left Column: Project Introduction & Workflow */}
           <div className="lg:col-span-7 space-y-6">
-            <div className="inline-flex items-center space-x-2.5 px-4 py-1.5 rounded-full bg-white/90 backdrop-blur-sm border border-blue-100 shadow-sm text-xs sm:text-sm font-sans text-blue font-medium">
-              <span className="w-2 h-2 rounded-full bg-blue animate-pulse" />
-              <span>OptiForge • Intelligent DAA Optimization Workbench</span>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="inline-flex items-center space-x-2.5 px-4 py-1.5 rounded-full bg-blue-50/90 backdrop-blur-sm border border-blue-100 shadow-sm text-xs sm:text-sm font-sans text-blue font-medium">
+                <span className="w-2 h-2 rounded-full bg-blue animate-pulse" />
+                <span>OptiForge • Visual DAA Optimization Workbench</span>
+              </div>
+              <Cube3DAccent size={30} label="3D Visual Engine" />
             </div>
 
             <h1 className="font-serif text-5xl sm:text-6xl lg:text-7xl font-bold tracking-tight leading-[1.02] text-black">

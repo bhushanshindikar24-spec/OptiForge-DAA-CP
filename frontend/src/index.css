@@ -53,6 +53,31 @@ h1, h2, h3, h4, h5, .font-serif, .font-editorial {
   -webkit-text-fill-color: transparent;
 }
 
+@keyframes optiforgeSpin3D {
+  0% {
+    transform: rotateX(-20deg) rotateY(0deg);
+  }
+  50% {
+    transform: rotateX(-28deg) rotateY(180deg);
+  }
+  100% {
+    transform: rotateX(-20deg) rotateY(360deg);
+  }
+}
+
+.cube-3d-scene {
+  perspective: 420px;
+}
+
+.cube-3d-spinner {
+  transform-style: preserve-3d;
+  animation: optiforgeSpin3D 14s linear infinite;
+}
+
+.cube-3d-spinner:hover {
+  animation-duration: 5s;
+}
+
 /* Clean Airy Cards */
 .clean-card {
   background-color: #FFFFFF;

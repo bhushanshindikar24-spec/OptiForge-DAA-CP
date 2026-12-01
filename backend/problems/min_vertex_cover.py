@@ -230,6 +230,7 @@ class BranchAndBoundMVC(Algorithm):
 
         best_cover = set(v["id"] for v in vertices)
         step = 0
+        trace_events: List[StepResult] = []
 
         def search(current_cover: Set[int], remaining_edges: List[List[int]]):
             nonlocal step, best_cover
@@ -240,9 +241,51 @@ class BranchAndBoundMVC(Algorithm):
 
             step += 1
             if not remaining_edges:
-                if len(current_cover) < len(best_cover):
+                improved = len(current_cover) < len(best_cover)
+                if improved:
                     best_cover = set(current_cover)
+                if improved or len(trace_events) < 20:
+                    trace_events.append(
+                        StepResult(
+                            step=step,
+                            current_solution=list(current_cover),
+                            current_objective=len(current_cover),
+                            best_solution=list(best_cover),
+                            best_objective=len(best_cover),
+                            is_improvement=improved,
+                            is_complete=False,
+                            is_optimal=False,
+                            feasibility=True,
+                            log_message=(
+                                f"Improved Vertex Cover to size {len(best_cover)}: {sorted(best_cover)}"
+                                if improved
+                                else f"Verified candidate Vertex Cover {sorted(current_cover)}"
+                            ),
+                            metrics={"cover_size": len(current_cover), "best_cover_size": len(best_cover)},
+                            state_data={"cover": list(best_cover)},
+                            elapsed_ms=(time.time() - start_time) * 1000.0,
+                        )
+                    )
                 return
+
+            if len(trace_events) < 20 and (step <= 4 or step % 8 == 0):
+                trace_events.append(
+                    StepResult(
+                        step=step,
+                        current_solution=list(current_cover),
+                        current_objective=len(current_cover),
+                        best_solution=list(best_cover),
+                        best_objective=len(best_cover),
+                        is_improvement=False,
+                        is_complete=False,
+                        is_optimal=False,
+                        feasibility=False,
+                        log_message=f"Branch node #{step}: selected {sorted(current_cover)}, {len(remaining_edges)} edge(s) left",
+                        metrics={"cover_size": len(current_cover), "uncovered_edges": len(remaining_edges)},
+                        state_data={"cover": list(current_cover)},
+                        elapsed_ms=(time.time() - start_time) * 1000.0,
+                    )
+                )
 
             # Pruning bound
             if len(current_cover) >= len(best_cover):
@@ -260,6 +303,8 @@ class BranchAndBoundMVC(Algorithm):
             search(current_cover | {v}, new_edges_v)
 
         search(set(), edges)
+        for ev in trace_events:
+            yield ev
         elapsed = (time.time() - start_time) * 1000.0
 
         final_res = StepResult(

@@ -363,6 +363,26 @@ class TSPHeldKarp(Algorithm):
         nodes_rev.reverse()
         tour.extend(nodes_rev)
 
+        # Yield progressive optimal leg reconstruction so step-by-step replay animates the route graph
+        for k in range(2, len(tour) + 1):
+            sub_tour = tour[:k]
+            sub_len = calculate_tour_length(sub_tour, cities) if k < len(tour) else opt_cost
+            yield StepResult(
+                step=max(1, k - 1),
+                current_solution=sub_tour,
+                current_objective=round(sub_len, 2),
+                best_solution=sub_tour,
+                best_objective=round(sub_len, 2),
+                is_improvement=True,
+                is_complete=(k == len(tour)),
+                is_optimal=(k == len(tour)),
+                feasibility=True,
+                log_message=f"Held-Karp Leg {k - 1}/{len(tour) - 1}: Connected {cities[sub_tour[-2]].get('name', sub_tour[-2])} -> {cities[sub_tour[-1]].get('name', sub_tour[-1])} (dist: {sub_len:.2f})",
+                metrics={"cities_connected": k, "tour_distance": round(sub_len, 2)},
+                state_data={"tour": sub_tour},
+                elapsed_ms=(time.time() - start_time) * 1000.0,
+            )
+
         final_res = StepResult(
             step=step,
             current_solution=tour,

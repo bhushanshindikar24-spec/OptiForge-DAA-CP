@@ -119,12 +119,20 @@ test.describe('OptiForge End-to-End Suite', () => {
 
     const resetBtn = page.getByRole('button', { name: 'Reset', exact: true });
     await expect(resetBtn).toBeVisible();
+    await expect(page.locator('text=Solving Method:')).toBeVisible();
 
-    // Verify metrics bar display elements
+    // Verify metrics bar display elements render cleanly without truncation
     await expect(page.locator('text=Current')).toBeVisible();
     await expect(page.locator('text=Iterations')).toBeVisible();
     await expect(page.locator('text=Wall Time')).toBeVisible();
     await expect(page.locator('text=Verification')).toBeVisible();
+    await expect(page.locator('text=0.0ms')).toBeVisible();
+    await expect(page.locator('text=All rules & limits satisfied')).toBeVisible();
+
+    // Verify beginner-friendly Puzzle Builder controls & presets
+    await expect(page.locator('text=Build Your Own Practice Puzzle')).toBeVisible();
+    await expect(page.locator('button:has-text("Easy Starter")')).toBeVisible();
+    await expect(page.locator('text=Number of Items (N):')).toBeVisible();
   });
 
   test('Research Reports view exposes benchmark reports and refresh action', async ({ page }) => {
@@ -247,17 +255,40 @@ test.describe('OptiForge End-to-End Suite', () => {
     await page.click('button:has-text("Analyze Problem")');
 
     await expect(page.locator('text=Hospital Medical Equipment Selection')).toBeVisible({ timeout: 7000 });
+    await expect(page.locator('[data-testid="general-solver-analysis-visualizer"] canvas')).toBeVisible();
     await expect(page.locator('button:has-text("Execute Solution")')).toBeVisible();
 
     // Uncheck auto-explain during solve so /solve hits pure real DAA backend, then trigger Explain button
     await page.locator('label:has-text("Auto-explain with Qwen3") input').uncheck();
     await page.click('button:has-text("Execute Solution")');
 
-    // Verify REAL Python computation result: 220.00 optimal value + separate validation & classification badges
+    // Verify REAL Python computation result: 220.00 optimal value + step-by-step 3D/2D replay
     await expect(page.locator('text=220.00').first()).toBeVisible({ timeout: 7000 });
+    await expect(page.locator('[data-testid="general-solver-result-visualizer"] canvas')).toBeVisible();
+    await expect(page.locator('[data-testid="step-playback-timeline"]')).toBeVisible();
+    expect(await page.locator('[data-testid^="trace-step-"]').count()).toBeGreaterThan(1);
+    await page.click('[data-testid="trace-step-0"]');
+    await page.click('button:has-text("Jump to Final")');
+    await page.locator('[data-testid="general-solver-result-visualizer"] button:has-text("2D View")').click();
+    await page.locator('[data-testid="general-solver-result-visualizer"] button:has-text("3D View")').click();
     await expect(page.locator('text=Validation: Feasible (Constraints Satisfied)')).toBeVisible();
     await expect(page.locator('text=Quality: Proven Optimal')).toBeVisible();
+    await expect(page.locator('[data-testid="why-method-better-card"]')).toBeVisible();
     await expect(page.locator('text=Head-to-Head Eligible Solver Comparison')).toBeVisible();
+
+    // Textbook-style Step-by-Step Mathematical Derivation Sheet matches executed DP solver
+    const derivationSheet = page.locator('[data-testid="worked-derivation-sheet"]');
+    await expect(derivationSheet).toBeVisible();
+    await expect(derivationSheet).toContainText('Recurrence Relation');
+    await expect(derivationSheet).toContainText('Backtracking for Selected Items');
+
+    // Alternate eligible methods are executable directly from the result comparison grid
+    const altMethodCard = page.locator('[data-testid="method-card-knapsack_bb"]');
+    await expect(altMethodCard.locator('button:has-text("Run With This Method")')).toBeVisible();
+    await altMethodCard.locator('button:has-text("Run With This Method")').click();
+    await expect(altMethodCard).toContainText('Selected', { timeout: 7000 });
+    await expect(derivationSheet).toContainText('Branch & Bound', { timeout: 7000 });
+    await expect(derivationSheet).toContainText('Fractional Upper Bound');
 
     // Trigger explanation
     await page.click('button:has-text("Explain / Refresh with Qwen3")');
@@ -265,7 +296,7 @@ test.describe('OptiForge End-to-End Suite', () => {
 
     // Verify navigation from General Solver into Optimization Laboratory
     await page.click('button:has-text("Inspect in Lab Visualizer")');
-    await expect(page.locator('button:has-text("Run")')).toBeVisible({ timeout: 7000 });
+    await expect(page.getByRole('button', { name: 'Run', exact: true })).toBeVisible({ timeout: 7000 });
     await expect(page.locator('h1')).toContainText('Knapsack');
   });
 
@@ -700,6 +731,8 @@ test.describe('OptiForge End-to-End Suite', () => {
     await page.click('button:has-text("Execute Solution")');
 
     await expect(page.locator('text=40.00').first()).toBeVisible({ timeout: 7000 });
+    expect(await page.locator('[data-testid^="trace-step-"]').count()).toBeGreaterThan(1);
+    await expect(page.locator('[data-testid="general-solver-result-visualizer"] canvas')).toBeVisible();
     await page.click('button:has-text("Explain / Refresh with Qwen3")');
 
     // Verify human-centric sections A-F
@@ -744,6 +777,27 @@ test.describe('OptiForge End-to-End Suite', () => {
     expect(content).toContain('3. ADAPTIVE ALGORITHM SELECTION & ELIGIBILITY AUDIT');
     expect(content).toContain('5. VERIFIED INSTANCE, COMPUTED SOLUTION & VALIDATION DETAILS');
     expect(content).not.toContain('```');
+
+    // Verify PDF (.pdf) download produces a valid %PDF document
+    const [pdfDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('button:has-text("Download PDF (.pdf)")'),
+    ]);
+    expect(pdfDownload.suggestedFilename()).toMatch(/^optiforge-facility_location-.*-report\.pdf$/);
+    const pdfPath = await pdfDownload.path();
+    const pdfHeader = pdfPath ? fs.readFileSync(pdfPath).subarray(0, 5).toString('ascii') : '';
+    expect(pdfHeader).toBe('%PDF-');
+
+    // Verify JSON (.json) download produces valid structured JSON
+    const [jsonDownload] = await Promise.all([
+      page.waitForEvent('download'),
+      page.click('button:has-text("Download JSON (.json)")'),
+    ]);
+    expect(jsonDownload.suggestedFilename()).toMatch(/^optiforge-facility_location-.*-report\.json$/);
+    const jsonPath = await jsonDownload.path();
+    const parsedJson = jsonPath ? JSON.parse(fs.readFileSync(jsonPath, 'utf-8')) : null;
+    expect(parsedJson?.problem_id).toBe('facility_location');
+    expect(parsedJson?.objective_value).toBe(40);
     expect(solveCallCount).toBe(1);
   });
 

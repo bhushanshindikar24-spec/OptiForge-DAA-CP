@@ -153,6 +153,7 @@ class BranchAndBoundMIS(Algorithm):
 
         best_set: Set[int] = set()
         step = 0
+        trace_events: List[StepResult] = []
 
         def search(candidates: Set[int], current: Set[int]):
             nonlocal step, best_set
@@ -162,8 +163,33 @@ class BranchAndBoundMIS(Algorithm):
                 return
 
             step += 1
+            improved = False
             if len(current) > len(best_set):
                 best_set = set(current)
+                improved = True
+
+            if improved or (len(trace_events) < 20 and (step <= 4 or step % 8 == 0)):
+                trace_events.append(
+                    StepResult(
+                        step=step,
+                        current_solution=list(current),
+                        current_objective=len(current),
+                        best_solution=list(best_set),
+                        best_objective=len(best_set),
+                        is_improvement=improved,
+                        is_complete=False,
+                        is_optimal=False,
+                        feasibility=True,
+                        log_message=(
+                            f"New best Independent Set (size {len(best_set)}): {sorted(best_set)}"
+                            if improved
+                            else f"Exploring graph branch node #{step} with current set {sorted(current)}"
+                        ),
+                        metrics={"current_set_size": len(current), "best_size": len(best_set)},
+                        state_data={"selected": list(best_set)},
+                        elapsed_ms=(time.time() - start_time) * 1000.0,
+                    )
+                )
 
             # Bound: if current + len(candidates) <= len(best_set), prune
             if len(current) + len(candidates) <= len(best_set):
@@ -184,6 +210,9 @@ class BranchAndBoundMIS(Algorithm):
 
         all_v = set(adj.keys())
         search(all_v, set())
+
+        for ev in trace_events:
+            yield ev
 
         elapsed = (time.time() - start_time) * 1000.0
         final_res = StepResult(

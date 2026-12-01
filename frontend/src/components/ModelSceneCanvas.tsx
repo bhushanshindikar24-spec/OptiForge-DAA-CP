@@ -281,26 +281,54 @@ function drawGroundGrid3D(
   ctx.restore();
 }
 
-function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any) {
+function normalizeVertices(rawVerts: any[], maxCount: number) {
+  return rawVerts.slice(0, maxCount).map((v: any, idx: number) => {
+    if (v && typeof v === 'object') {
+      return {
+        id: v.id ?? idx,
+        label: v.label || v.name || `V${v.id ?? idx}`,
+        x: typeof v.x === 'number' ? v.x : undefined,
+        y: typeof v.y === 'number' ? v.y : undefined,
+      };
+    }
+    return { id: idx, label: String(v ?? `V${idx}`) };
+  });
+}
+
+function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any, compact = true) {
+  const hasLiveInst = Boolean(liveInstance && typeof liveInstance === 'object');
+  const hasLiveSol = liveSolution !== undefined && liveSolution !== null;
+
   switch (problemId) {
     case 'knapsack': {
       const items = liveInstance?.items?.length
-        ? liveInstance.items.slice(0, 6)
+        ? liveInstance.items.slice(0, compact ? 6 : 16)
         : [
             { id: 0, name: 'MRI', weight: 20, value: 100 },
             { id: 1, name: 'Pump', weight: 8, value: 55 },
             { id: 2, name: 'Cryo', weight: 30, value: 120 },
             { id: 3, name: 'Vent', weight: 10, value: 60 },
           ];
-      const picks = Array.isArray(liveSolution) && liveSolution.length >= items.length
-        ? items.map((_: any, i: number) => Boolean(liveSolution[i]))
-        : [true, false, true, false];
+      let picks: boolean[];
+      if (Array.isArray(liveSolution)) {
+        picks = items.map((_: any, i: number) => Boolean(liveSolution[i]));
+      } else if (hasLiveSol && Array.isArray(liveSolution.selected_items)) {
+        const pickedSet = new Set<number>(liveSolution.selected_items);
+        picks = items.map((it: any, i: number) => pickedSet.has(it.id ?? i) || pickedSet.has(i));
+      } else if (hasLiveInst) {
+        picks = items.map(() => false);
+      } else {
+        picks = [true, false, true, false];
+      }
       const cap = liveInstance?.capacity || 50;
       return { items, picks, cap };
     }
     case 'tsp': {
       const rawCities = liveInstance?.cities?.length
-        ? liveInstance.cities.slice(0, 8)
+        ? liveInstance.cities.slice(0, compact ? 8 : 20).map((c: any, idx: number) => ({
+            ...c,
+            id: c.id ?? idx,
+          }))
         : [
             { id: 0, name: 'A', x: 60, y: 120 },
             { id: 1, name: 'B', x: 160, y: 40 },
@@ -308,14 +336,16 @@ function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any) 
             { id: 3, name: 'D', x: 360, y: 185 },
             { id: 4, name: 'E', x: 195, y: 220 },
           ];
-      const tour = Array.isArray(liveSolution) && liveSolution.length >= 2
+      const tour = Array.isArray(liveSolution)
         ? liveSolution
-        : rawCities.map((c: any) => c.id);
+        : hasLiveInst
+          ? []
+          : rawCities.map((c: any) => c.id);
       return { cities: rawCities, tour };
     }
     case 'graph_coloring': {
       const verts = liveInstance?.vertices?.length
-        ? liveInstance.vertices.slice(0, 8)
+        ? normalizeVertices(liveInstance.vertices, compact ? 8 : 20)
         : [
             { id: 0, label: 'M', x: 120, y: 60 },
             { id: 1, label: 'P', x: 260, y: 60 },
@@ -324,25 +354,35 @@ function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any) 
             { id: 4, label: 'E', x: 75, y: 160 },
           ];
       const edges = liveInstance?.edges || [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0], [0, 2]];
-      const colors: Record<string, number> = liveSolution && typeof liveSolution === 'object'
-        ? liveSolution
-        : { 0: 0, 1: 1, 2: 2, 3: 0, 4: 1 };
+      const colors: Record<string, number> =
+        hasLiveSol && typeof liveSolution === 'object'
+          ? liveSolution
+          : hasLiveInst
+            ? {}
+            : { 0: 0, 1: 1, 2: 2, 3: 0, 4: 1 };
       return { verts, edges, colors };
     }
     case 'bin_packing': {
       const items = liveInstance?.items?.length
-        ? liveInstance.items
+        ? liveInstance.items.map((it: any) => (typeof it === 'number' ? { size: it } : it))
         : [{ size: 45 }, { size: 55 }, { size: 35 }, { size: 60 }, { size: 20 }, { size: 40 }];
-      const bins: number[][] = Array.isArray(liveSolution) && liveSolution.length
-        ? liveSolution.slice(0, 4)
-        : [[0, 1], [3, 2], [5, 4]];
+      let bins: number[][] = [];
+      if (Array.isArray(liveSolution)) {
+        bins = liveSolution.slice(0, compact ? 4 : 10);
+      } else if (hasLiveSol && Array.isArray(liveSolution.bins)) {
+        bins = liveSolution.bins.slice(0, compact ? 4 : 10);
+      } else if (hasLiveInst) {
+        bins = items.slice(0, compact ? 4 : 8).map((_: any, i: number) => [i]);
+      } else {
+        bins = [[0, 1], [3, 2], [5, 4]];
+      }
       const cap = liveInstance?.bin_capacity || 100;
       return { items, bins, cap };
     }
     case 'max_independent_set':
     case 'min_vertex_cover': {
       const verts = liveInstance?.vertices?.length
-        ? liveInstance.vertices.slice(0, 8)
+        ? normalizeVertices(liveInstance.vertices, compact ? 8 : 20)
         : [
             { id: 0, label: 'V0', x: 110, y: 70 },
             { id: 1, label: 'V1', x: 250, y: 65 },
@@ -352,68 +392,95 @@ function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any) 
           ];
       const edges = liveInstance?.edges || [[0, 1], [1, 2], [2, 3], [3, 4], [4, 0]];
       const selected = new Set<number>(
-        Array.isArray(liveSolution) && liveSolution.length
+        Array.isArray(liveSolution)
           ? liveSolution
-          : problemId === 'max_independent_set'
-            ? [0, 2]
-            : [1, 3, 4]
+          : hasLiveInst
+            ? []
+            : problemId === 'max_independent_set'
+              ? [0, 2]
+              : [1, 3, 4]
       );
       return { verts, edges, selected };
     }
     case 'set_cover': {
       const universe: string[] = liveInstance?.universe?.length
-        ? liveInstance.universe.slice(0, 6)
+        ? liveInstance.universe.slice(0, compact ? 6 : 14).map(String)
         : ['E1', 'E2', 'E3', 'E4', 'E5'];
       const sets = liveInstance?.sets?.length
-        ? liveInstance.sets.slice(0, 4)
+        ? liveInstance.sets.slice(0, compact ? 4 : 10)
         : [
             { id: 0, name: 'S1', cost: 4, elements: ['E1', 'E2', 'E3'] },
             { id: 1, name: 'S2', cost: 5, elements: ['E2', 'E4'] },
             { id: 2, name: 'S3', cost: 3, elements: ['E3', 'E4', 'E5'] },
           ];
       const picked = new Set<number>(
-        Array.isArray(liveSolution) && liveSolution.length ? liveSolution : [0, 2]
+        Array.isArray(liveSolution)
+          ? liveSolution
+          : hasLiveInst
+            ? []
+            : [0, 2]
       );
       return { universe, sets, picked };
     }
     case 'sat_3sat': {
       const vars: number[] = liveInstance?.variables?.length
-        ? liveInstance.variables.slice(0, 5)
+        ? liveInstance.variables.slice(0, compact ? 5 : 10)
         : [1, 2, 3, 4];
       const clauses: number[][] = liveInstance?.clauses?.length
-        ? liveInstance.clauses.slice(0, 4)
+        ? liveInstance.clauses.slice(0, compact ? 4 : 10)
         : [[1, -2, 3], [-1, 2, 4], [2, 3, -4]];
       const assign: Record<string, boolean> =
-        liveSolution && typeof liveSolution === 'object'
+        hasLiveSol && typeof liveSolution === 'object'
           ? liveSolution
-          : { '1': true, '2': false, '3': true, '4': true };
+          : hasLiveInst
+            ? {}
+            : { '1': true, '2': false, '3': true, '4': true };
       return { vars, clauses, assign };
     }
     case 'job_shop': {
-      const numMachines = Math.min(4, liveInstance?.num_machines || 3);
-      const ops: any[] = Array.isArray(liveSolution) && liveSolution.length
-        ? liveSolution
-        : [
-            { job_id: 0, op_index: 0, machine: 0, start_time: 0, end_time: 3, duration: 3 },
-            { job_id: 1, op_index: 0, machine: 1, start_time: 0, end_time: 4, duration: 4 },
-            { job_id: 0, op_index: 1, machine: 1, start_time: 4, end_time: 6, duration: 2 },
-            { job_id: 2, op_index: 0, machine: 0, start_time: 3, end_time: 5, duration: 2 },
-            { job_id: 1, op_index: 1, machine: 2, start_time: 4, end_time: 7, duration: 3 },
-            { job_id: 2, op_index: 1, machine: 2, start_time: 7, end_time: 9, duration: 2 },
-          ];
+      const numMachines = Math.min(compact ? 4 : 8, liveInstance?.num_machines || 3);
+      let ops: any[] = [];
+      if (Array.isArray(liveSolution) && liveSolution.length) {
+        ops = liveSolution;
+      } else if (hasLiveInst && Array.isArray(liveInstance.jobs)) {
+        liveInstance.jobs.slice(0, 6).forEach((job: any, jIdx: number) => {
+          let t = 0;
+          (job.operations || []).forEach((op: any, oIdx: number) => {
+            const dur = Number(op.duration || 2);
+            ops.push({
+              job_id: job.id ?? jIdx,
+              op_index: oIdx,
+              machine: Number(op.machine ?? oIdx % numMachines),
+              start_time: t,
+              end_time: t + dur,
+              duration: dur,
+            });
+            t += dur;
+          });
+        });
+      } else {
+        ops = [
+          { job_id: 0, op_index: 0, machine: 0, start_time: 0, end_time: 3, duration: 3 },
+          { job_id: 1, op_index: 0, machine: 1, start_time: 0, end_time: 4, duration: 4 },
+          { job_id: 0, op_index: 1, machine: 1, start_time: 4, end_time: 6, duration: 2 },
+          { job_id: 2, op_index: 0, machine: 0, start_time: 3, end_time: 5, duration: 2 },
+          { job_id: 1, op_index: 1, machine: 2, start_time: 4, end_time: 7, duration: 3 },
+          { job_id: 2, op_index: 1, machine: 2, start_time: 7, end_time: 9, duration: 2 },
+        ];
+      }
       const makespan = Math.max(1, ...ops.map((o) => o.end_time || 0));
       return { numMachines, ops, makespan };
     }
     case 'facility_location': {
       const facilities = liveInstance?.facilities?.length
-        ? liveInstance.facilities.slice(0, 5)
+        ? liveInstance.facilities.slice(0, compact ? 5 : 12)
         : [
             { id: 0, name: 'Hub 1', x: 75, y: 70 },
             { id: 1, name: 'Hub 2', x: 210, y: 120 },
             { id: 2, name: 'Hub 3', x: 340, y: 180 },
           ];
       const customers = liveInstance?.customers?.length
-        ? liveInstance.customers.slice(0, 8)
+        ? liveInstance.customers.slice(0, compact ? 8 : 20)
         : [
             { id: 0, x: 165, y: 95 },
             { id: 1, x: 245, y: 85 },
@@ -422,7 +489,11 @@ function getDemoData(problemId: string, liveInstance?: any, liveSolution?: any) 
             { id: 4, x: 225, y: 110 },
           ];
       const openSet = new Set<number>(
-        Array.isArray(liveSolution) && liveSolution.length ? liveSolution : [1]
+        Array.isArray(liveSolution)
+          ? liveSolution
+          : hasLiveInst
+            ? []
+            : [1]
       );
       return { facilities, customers, openSet };
     }
@@ -495,7 +566,7 @@ export const ModelSceneCanvas: React.FC<ModelSceneCanvasProps> = ({
     ctx.fillStyle = bgGrad;
     ctx.fillRect(0, 0, w, h);
 
-    const data = getDemoData(problemId, instance, solution);
+    const data = getDemoData(problemId, instance, solution, compact);
 
     if (mode === '2d') {
       draw2DScene(ctx, problemId, data, w, h, compact);
@@ -632,11 +703,13 @@ function draw2DScene(
     const pts = normalizeToPlan(cities, w - pad * 3, h - pad * 2.4);
     const coordMap: Record<number, { px: number; py: number; label: string }> = {};
     cities.forEach((c: any, idx: number) => {
-      coordMap[c.id] = {
+      const entry = {
         px: w / 2 + pts[idx].nx,
         py: h / 2 + pts[idx].ny,
         label: c.name || `C${c.id}`,
       };
+      coordMap[c.id] = entry;
+      if (coordMap[idx] === undefined) coordMap[idx] = entry;
     });
     if (tour.length > 1) {
       ctx.strokeStyle = '#2563EB';
@@ -693,11 +766,18 @@ function draw2DScene(
       ctx.lineTo(pv.px, pv.py);
       if (problemId === 'min_vertex_cover') {
         const cov = data.selected?.has(u) || data.selected?.has(v);
-        ctx.strokeStyle = cov ? '#2563EB' : '#94A3B8';
-        ctx.lineWidth = cov ? 2.4 : 1.5;
+        ctx.strokeStyle = cov ? '#2563EB' : '#EF4444';
+        ctx.lineWidth = cov ? 2.4 : 1.8;
+      } else if (problemId === 'graph_coloring') {
+        const cu = data.colors?.[u] ?? data.colors?.[String(u)];
+        const cv = data.colors?.[v] ?? data.colors?.[String(v)];
+        const clash = cu !== undefined && cu >= 0 && cu === cv;
+        ctx.strokeStyle = clash ? '#DC2626' : '#94A3B8';
+        ctx.lineWidth = clash ? 2.8 : 1.6;
       } else {
-        ctx.strokeStyle = '#94A3B8';
-        ctx.lineWidth = 1.6;
+        const clash = data.selected?.has(u) && data.selected?.has(v);
+        ctx.strokeStyle = clash ? '#DC2626' : '#94A3B8';
+        ctx.lineWidth = clash ? 2.8 : 1.6;
       }
       ctx.stroke();
     });
@@ -706,8 +786,8 @@ function draw2DScene(
       const p = pos[v.id];
       let fill = '#E2E8F0';
       if (problemId === 'graph_coloring') {
-        const cid = data.colors?.[String(v.id)] ?? 0;
-        fill = PALETTE[Math.abs(cid) % PALETTE.length];
+        const cid = data.colors?.[v.id] ?? data.colors?.[String(v.id)];
+        fill = cid !== undefined && cid >= 0 ? PALETTE[Math.abs(cid) % PALETTE.length] : '#E2E8F0';
       } else {
         fill = data.selected?.has(v.id) ? '#059669' : '#FFFFFF';
       }
@@ -878,39 +958,60 @@ function draw2DScene(
     const custs = data.customers || [];
     const openSet: Set<number> = data.openSet || new Set([0]);
     const all = [...facs, ...custs];
-    const normAll = normalizeToPlan(all, w - pad * 3, h - pad * 2.4);
+    const normAll = normalizeToPlan(all, w - pad * 3.4, h - pad * 2.8);
     const fPts = normAll.slice(0, facs.length).map((p) => ({ px: w / 2 + p.nx, py: h / 2 + p.ny }));
-    const cPts = normAll.slice(facs.length).map((p) => ({ px: w / 2 + p.nx, py: h / 2 + p.ny }));
+    const rawCPts = normAll.slice(facs.length).map((p) => ({ px: w / 2 + p.nx, py: h / 2 + p.ny }));
+    // Fan out customer markers that sit right on top of a facility pillar so service links stay clearly visible
+    const cPts = rawCPts.map((cp, idx) => {
+      const nearFac = fPts.find((fp) => Math.hypot(cp.px - fp.px, cp.py - fp.py) < 20);
+      if (!nearFac) return cp;
+      const ang = (idx / Math.max(1, rawCPts.length)) * Math.PI * 2;
+      return {
+        px: clamp(nearFac.px + Math.cos(ang) * 28, pad, w - pad),
+        py: clamp(nearFac.py + Math.sin(ang) * 24, pad, h - pad),
+      };
+    });
 
-    cPts.forEach((cp) => {
+    cPts.forEach((cp, idx) => {
       let bestF = fPts[0];
       let bestD = Infinity;
       fPts.forEach((fp, fIdx) => {
-        if (!openSet.has(fIdx)) return;
+        const facId = facs[fIdx]?.id;
+        if (!openSet.has(fIdx) && !(facId !== undefined && openSet.has(facId))) return;
         const d = Math.hypot(cp.px - fp.px, cp.py - fp.py);
         if (d < bestD) {
           bestD = d;
           bestF = fp;
         }
       });
-      if (bestF) {
+      if (bestF && bestD < Infinity) {
         ctx.beginPath();
         ctx.moveTo(cp.px, cp.py);
         ctx.lineTo(bestF.px, bestF.py);
-        ctx.strokeStyle = 'rgba(37, 99, 235, 0.5)';
+        ctx.strokeStyle = 'rgba(37, 99, 235, 0.7)';
         ctx.setLineDash([4, 3]);
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.8;
         ctx.stroke();
         ctx.setLineDash([]);
       }
       ctx.beginPath();
-      ctx.arc(cp.px, cp.py, 5, 0, Math.PI * 2);
-      ctx.fillStyle = '#0F172A';
+      ctx.arc(cp.px, cp.py, 5.5, 0, Math.PI * 2);
+      ctx.fillStyle = '#059669';
       ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+      if (!compact) {
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(custs[idx]?.name?.slice(0, 6) || `C${idx + 1}`, cp.px, cp.py - 8);
+      }
     });
 
     fPts.forEach((fp, fIdx) => {
-      const isOpen = openSet.has(fIdx);
+      const facId = facs[fIdx]?.id;
+      const isOpen = openSet.has(fIdx) || (facId !== undefined && openSet.has(facId));
       ctx.fillStyle = isOpen ? '#2563EB' : '#CBD5E1';
       ctx.fillRect(fp.px - 9, fp.py - 9, 18, 18);
       ctx.strokeStyle = '#FFFFFF';
@@ -974,7 +1075,9 @@ function build3DPrimitives(
     const pts = normalizeToPlan(cities, 140, 120);
     const p3d: Record<number, Point3D> = {};
     cities.forEach((c: any, idx: number) => {
-      p3d[c.id] = { x: pts[idx].nx, y: -6, z: pts[idx].ny };
+      const entry = { x: pts[idx].nx, y: -6, z: pts[idx].ny };
+      p3d[c.id] = entry;
+      if (p3d[idx] === undefined) p3d[idx] = entry;
       const isStart = idx === 0;
       pushBox3D(
         prims,
@@ -1019,11 +1122,13 @@ function build3DPrimitives(
     const pos: Record<number, Point3D> = {};
     verts.forEach((v: any, i: number) => {
       const ang = (i / Math.max(1, verts.length)) * Math.PI * 2;
+      const rawCid = data.colors?.[v.id] ?? data.colors?.[String(v.id)];
+      const hasColor = rawCid !== undefined && rawCid >= 0;
       const isActive =
-        problemId === 'graph_coloring' ? true : Boolean(data.selected?.has(v.id));
+        problemId === 'graph_coloring' ? hasColor : Boolean(data.selected?.has(v.id));
       const yElev =
         problemId === 'graph_coloring'
-          ? ((data.colors?.[String(v.id)] ?? 0) * 18 - 10)
+          ? (hasColor ? rawCid * 18 - 10 : -18)
           : isActive
             ? 24
             : -18;
@@ -1034,7 +1139,9 @@ function build3DPrimitives(
       };
       const col =
         problemId === 'graph_coloring'
-          ? PALETTE[Math.abs(data.colors?.[String(v.id)] ?? 0) % PALETTE.length]
+          ? hasColor
+            ? PALETTE[Math.abs(rawCid) % PALETTE.length]
+            : '#CBD5E1'
           : isActive
             ? '#059669'
             : '#CBD5E1';
@@ -1054,11 +1161,24 @@ function build3DPrimitives(
     });
     edges.forEach(([u, v]: [number, number]) => {
       if (pos[u] && pos[v]) {
-        const edgeCol =
-          problemId === 'min_vertex_cover' && (data.selected?.has(u) || data.selected?.has(v))
-            ? '#2563EB'
-            : '#94A3B8';
-        pushLine3D(prims, pos[u], pos[v], edgeCol, 2.0, rotX, rotY, cx, cy, fov, camDist);
+        let edgeCol = '#94A3B8';
+        let edgeWidth = 2.0;
+        if (problemId === 'min_vertex_cover') {
+          const covered = data.selected?.has(u) || data.selected?.has(v);
+          edgeCol = covered ? '#2563EB' : '#EF4444';
+          edgeWidth = covered ? 2.6 : 2.0;
+        } else if (problemId === 'graph_coloring') {
+          const cu = data.colors?.[u] ?? data.colors?.[String(u)];
+          const cv = data.colors?.[v] ?? data.colors?.[String(v)];
+          if (cu !== undefined && cu >= 0 && cu === cv) {
+            edgeCol = '#DC2626';
+            edgeWidth = 3.0;
+          }
+        } else if (data.selected?.has(u) && data.selected?.has(v)) {
+          edgeCol = '#DC2626';
+          edgeWidth = 3.0;
+        }
+        pushLine3D(prims, pos[u], pos[v], edgeCol, edgeWidth, rotX, rotY, cx, cy, fov, camDist);
       }
     });
   } else if (problemId === 'bin_packing') {
@@ -1197,13 +1317,14 @@ function build3DPrimitives(
     const normAll = normalizeToPlan(all, 145, 115);
     const f3d: Point3D[] = [];
     normAll.slice(0, facs.length).forEach((p, fIdx) => {
-      const isOpen = openSet.has(fIdx);
-      const pos = { x: p.nx, y: -36 + (isOpen ? 26 : 9), z: p.ny };
-      f3d.push({ x: p.nx, y: 12, z: p.ny });
+      const facId = facs[fIdx]?.id;
+      const isOpen = openSet.has(fIdx) || (facId !== undefined && openSet.has(facId));
+      const pos = { x: p.nx, y: -36 + (isOpen ? 24 : 8), z: p.ny };
+      f3d.push({ x: p.nx, y: 10, z: p.ny });
       pushBox3D(
         prims,
         pos,
-        { w: isOpen ? 18 : 13, h: isOpen ? 52 : 18, d: isOpen ? 18 : 13 },
+        { w: isOpen ? 13 : 11, h: isOpen ? 48 : 16, d: isOpen ? 13 : 11 },
         isOpen ? '#2563EB' : '#CBD5E1',
         rotX,
         rotY,
@@ -1214,22 +1335,32 @@ function build3DPrimitives(
         { label: isOpen ? `H${fIdx + 1}` : undefined }
       );
     });
-    normAll.slice(facs.length).forEach((p) => {
-      const cPos = { x: p.nx, y: -28, z: p.ny };
+    const rawCust3d = normAll.slice(facs.length);
+    rawCust3d.forEach((p, idx) => {
+      const nearHub = f3d.find((fp) => Math.hypot(p.nx - fp.x, p.ny - fp.z) < 20);
+      let cxp = p.nx;
+      let czp = p.ny;
+      if (nearHub) {
+        const ang = (idx / Math.max(1, rawCust3d.length)) * Math.PI * 2;
+        cxp = nearHub.x + Math.cos(ang) * 28;
+        czp = nearHub.z + Math.sin(ang) * 24;
+      }
+      const cPos = { x: cxp, y: -26, z: czp };
       let bestF = f3d[0];
       let bestD = Infinity;
       f3d.forEach((fp, fIdx) => {
-        if (!openSet.has(fIdx)) return;
+        const facId = facs[fIdx]?.id;
+        if (!openSet.has(fIdx) && !(facId !== undefined && openSet.has(facId))) return;
         const d = Math.hypot(cPos.x - fp.x, cPos.z - fp.z);
         if (d < bestD) {
           bestD = d;
           bestF = fp;
         }
       });
-      if (bestF) {
-        pushLine3D(prims, cPos, bestF, '#2563EB', 1.7, rotX, rotY, cx, cy, fov, camDist);
+      if (bestF && bestD < Infinity) {
+        pushLine3D(prims, cPos, bestF, '#2563EB', 2.0, rotX, rotY, cx, cy, fov, camDist);
       }
-      pushSphere3D(prims, cPos, 6, '#0F172A', rotX, rotY, cx, cy, fov, camDist);
+      pushSphere3D(prims, cPos, 6.5, '#059669', rotX, rotY, cx, cy, fov, camDist, `C${idx + 1}`, '#FFFFFF');
     });
   }
 }
