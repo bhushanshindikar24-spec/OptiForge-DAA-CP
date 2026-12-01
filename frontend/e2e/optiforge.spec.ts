@@ -24,8 +24,10 @@ test.describe('OptiForge End-to-End Suite', () => {
     await page.click('nav >> text=General Solver');
     await expect(page.locator('h1')).toContainText('General Problem Solver', { timeout: 7000 });
 
-    // 3. Laboratory view
+    // 3. Laboratory view opens 10-model directory first, then workspace on Open Model
     await page.click('nav >> text=Lab');
+    await expect(page.locator('h1')).toContainText('Problem Models', { timeout: 7000 });
+    await page.locator('[data-testid="model-card-knapsack"] button:has-text("Open Model")').click();
     await expect(page.locator('button:has-text("Run")')).toBeVisible({ timeout: 7000 });
     await expect(page.getByRole('button', { name: 'Reset', exact: true })).toBeVisible();
 
@@ -51,14 +53,19 @@ test.describe('OptiForge End-to-End Suite', () => {
     await expect(page.locator('text=Real Python Execution')).toHaveCount(0);
     await expect(page.locator('text=Reproducible Seeds')).toHaveCount(0);
 
+    // Overview focuses on Intro + Workspace choice and does not render the 10-card model gallery
+    await expect(page.locator('[data-testid^="model-card-"]')).toHaveCount(0);
+
     // Removed TopBar right controls (problem dropdown, IDLE pill, Help button) must not be rendered
     const banner = page.getByRole('banner');
     await expect(banner.locator('button:has(.lucide-compass)')).toHaveCount(0);
     await expect(banner.locator('button[title="Documentation"]')).toHaveCount(0);
     await expect(banner.getByText('IDLE', { exact: true })).toHaveCount(0);
 
-    // Lab header model selector still exposes all 10 optimization problems
+    // Lab directory opens all 10 models, and workspace switcher exposes all 10 optimization problems
     await page.click('nav >> text=Lab');
+    await expect(page.locator('[data-testid^="model-card-"]')).toHaveCount(10, { timeout: 7000 });
+    await page.locator('[data-testid="model-card-knapsack"] button:has-text("Open Model")').click();
     const labSelect = page.locator('#lab-problem-select');
     await expect(labSelect).toBeVisible({ timeout: 7000 });
 
@@ -83,6 +90,7 @@ test.describe('OptiForge End-to-End Suite', () => {
   test('Laboratory view switches problem models and updates visualizers', async ({ page }) => {
     await page.goto('/');
     await page.click('nav >> text=Lab');
+    await page.locator('[data-testid="model-card-knapsack"] button:has-text("Open Model")').click();
 
     const labSelect = page.locator('#lab-problem-select');
     await expect(labSelect).toBeVisible({ timeout: 7000 });
@@ -103,6 +111,7 @@ test.describe('OptiForge End-to-End Suite', () => {
   test('Laboratory controls and execution bar are functional', async ({ page }) => {
     await page.goto('/');
     await page.click('nav >> text=Lab');
+    await page.locator('[data-testid="model-card-knapsack"] button:has-text("Open Model")').click();
 
     // Check execution control buttons exist
     const runBtn = page.locator('button:has-text("Run")');
@@ -449,6 +458,8 @@ test.describe('OptiForge End-to-End Suite', () => {
 
     // Core non-AI OptiForge tabs remain completely operational
     await page.click('nav >> text=Lab');
+    await expect(page.locator('h1')).toContainText('Problem Models', { timeout: 7000 });
+    await page.locator('[data-testid="model-card-knapsack"] button:has-text("Open Model")').click();
     await expect(page.locator('button:has-text("Run")')).toBeVisible({ timeout: 7000 });
     await page.click('nav >> text=History');
     await expect(page.locator('h1')).toContainText('Experiment History', { timeout: 7000 });
@@ -736,12 +747,31 @@ test.describe('OptiForge End-to-End Suite', () => {
     expect(solveCallCount).toBe(1);
   });
 
-  test('All 10 Overview model cards and Lab visualizers support interactive 3D and 2D visualizations without errors', async ({ page }) => {
+  test('Launch Laboratory opens all 10 3D/2D model cards and Lab visualizers switch 3D/2D without errors', async ({ page }) => {
     const errors: string[] = [];
     page.on('pageerror', (err) => errors.push(err.message));
 
     await page.goto('/');
-    await expect(page.locator('h2:has-text("Problem Models")')).toBeVisible({ timeout: 7000 });
+    await expect(page.locator('text=Choose How You Want to Start')).toBeVisible({ timeout: 7000 });
+    await expect(page.locator('text=Live Model Preview')).toBeVisible();
+    await expect(page.locator('canvas')).toHaveCount(1);
+    await page.click('button:has-text("0/1 Knapsack")');
+    await expect(page.locator('text=Max Value')).toBeVisible();
+    await page.click('button:has-text("Delivery Van")');
+    await expect(page.locator('text=Held-Karp / 2-Opt')).toBeVisible();
+
+    await expect(page.locator('[data-testid="workspace-card-general-solver"]')).toBeVisible();
+    await expect(page.locator('[data-testid="workspace-card-laboratory"]')).toBeVisible();
+    await expect(page.locator('[data-testid^="model-card-"]')).toHaveCount(0);
+
+    // Verify General Solver button opens General Problem Solver
+    await page.click('button:has-text("Open General Problem Solver")');
+    await expect(page.locator('h1')).toContainText('General Problem Solver', { timeout: 7000 });
+    await page.click('nav >> text=Overview');
+
+    // Verify Launch Laboratory opens the 10 Problem Models gallery (NOT directly Knapsack workspace)
+    await page.click('button:has-text("Launch Laboratory")');
+    await expect(page.locator('h1')).toContainText('Problem Models', { timeout: 7000 });
 
     const cards = page.locator('[data-testid^="model-card-"]');
     await expect(cards).toHaveCount(10, { timeout: 7000 });
@@ -759,7 +789,7 @@ test.describe('OptiForge End-to-End Suite', () => {
     await page.click('[data-testid="model-card-knapsack"] button[aria-label="0/1 Knapsack 3D View"]');
     await expect(page.locator('[data-testid="model-card-knapsack"] >> text=Interactive 3D')).toBeVisible();
 
-    // Restore All 3D and launch 0/1 Knapsack into Lab to verify 2D <-> 3D switching
+    // Restore All 3D and launch 0/1 Knapsack into Lab workspace to verify 2D <-> 3D switching
     await page.click('button:has-text("All 3D")');
     await expect(page.locator('[data-testid^="model-card-"] >> text=Interactive 3D')).toHaveCount(10);
 
@@ -769,9 +799,11 @@ test.describe('OptiForge End-to-End Suite', () => {
     await expect(page.locator('text=Interactive 3D View — drag canvas to rotate perspective')).toBeVisible();
     await expect(page.locator('canvas')).toBeVisible();
 
-    // Switch back cleanly to 2D View
+    // Switch back cleanly to 2D View, then return to All Problem Models gallery
     await page.click('button:has-text("2D View")');
     await expect(page.locator('text=Capacity Utilization')).toBeVisible();
+    await page.click('button:has-text("All Problem Models")');
+    await expect(cards).toHaveCount(10);
 
     expect(errors).toEqual([]);
   });

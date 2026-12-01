@@ -14,12 +14,15 @@ import {
 } from '../services/api';
 
 export type ViewType = 'overview' | 'general_solver' | 'laboratory' | 'history' | 'reports';
+export type LabViewMode = 'gallery' | 'workspace';
 
 interface AppContextType {
   theme: 'dark' | 'light';
   toggleTheme: () => void;
   activeView: ViewType;
   setActiveView: (view: ViewType) => void;
+  labViewMode: LabViewMode;
+  setLabViewMode: (mode: LabViewMode) => void;
   problems: ProblemMeta[];
   currentProblemId: string;
   setCurrentProblemId: (id: string) => void;
@@ -61,6 +64,7 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [theme, setTheme] = useState<'dark' | 'light'>('light');
   const [activeView, setActiveView] = useState<ViewType>('overview');
+  const [labViewMode, setLabViewMode] = useState<LabViewMode>('gallery');
   const [problems, setProblems] = useState<ProblemMeta[]>([]);
   const [currentProblemId, setCurrentProblemId] = useState<string>('knapsack');
   const [currentProblem, setCurrentProblem] = useState<ProblemMeta | null>(null);
@@ -160,6 +164,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (solution !== undefined && solution !== null) {
       setCurrentSolution(solution);
     }
+    setLabViewMode('workspace');
     setActiveView('laboratory');
     showToast(`Loaded '${meta.name}' instance in Lab`);
   };
@@ -266,6 +271,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         toggleTheme,
         activeView,
         setActiveView,
+        labViewMode,
+        setLabViewMode,
         problems,
         currentProblemId,
         setCurrentProblemId,

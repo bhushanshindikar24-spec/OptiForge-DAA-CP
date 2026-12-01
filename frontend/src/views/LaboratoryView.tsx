@@ -3,9 +3,11 @@ import { useApp } from '../context/AppContext';
 import { LiveControls } from '../components/LiveControls';
 import { MetricsBar } from '../components/MetricsBar';
 import { ExecutionLogger } from '../components/ExecutionLogger';
+import { ProblemModelsGallery } from '../components/ProblemModelsGallery';
 import { ProblemVisualizer } from '../visualizations/ProblemVisualizer';
 import { generateInstance } from '../services/api';
 import {
+  ArrowLeft,
   Dices,
   Sliders,
   Terminal
@@ -17,6 +19,8 @@ export const LaboratoryView: React.FC = () => {
     currentProblem,
     currentProblemId,
     setCurrentProblemId,
+    labViewMode,
+    setLabViewMode,
     setCurrentInstance,
     resetExperiment,
     showToast
@@ -57,12 +61,29 @@ export const LaboratoryView: React.FC = () => {
     }
   };
 
+  const handleSelectProblemFromGallery = (pid: string) => {
+    setCurrentProblemId(pid);
+    setLabViewMode('workspace');
+  };
+
+  if (labViewMode === 'gallery') {
+    return <ProblemModelsGallery onSelectModel={handleSelectProblemFromGallery} />;
+  }
+
   return (
     <div className="space-y-12 animate-in fade-in duration-300">
       {/* 1. Problem Header (Clean, Minimal, Grand Times New Roman Heading) */}
       <div className="bg-white rounded-3xl border border-surface-200 p-8 sm:p-12 shadow-clean flex flex-col md:flex-row md:items-center justify-between gap-6">
         <div className="space-y-4 max-w-3xl">
           <div className="flex flex-wrap items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setLabViewMode('gallery')}
+              className="text-sm font-sans font-medium text-black bg-surface-100 hover:bg-surface-200 px-4 py-1.5 rounded-full border border-surface-200 transition-colors flex items-center gap-1.5"
+            >
+              <ArrowLeft className="w-4 h-4" />
+              <span>All Problem Models</span>
+            </button>
             <label className="sr-only" htmlFor="lab-problem-select">Switch Problem Model</label>
             <select
               id="lab-problem-select"
