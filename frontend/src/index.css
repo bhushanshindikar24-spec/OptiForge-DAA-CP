@@ -1,0 +1,101 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --bg-page: #F9FAFB;
+    --bg-card: #FFFFFF;
+    --text-primary: #0A0A0A;
+    --text-secondary: #4B5563;
+    --border-subtle: #E5E7EB;
+    --accent-blue: #2563EB;
+    --accent-blue-light: #EFF6FF;
+  }
+}
+
+html {
+  font-size: 20px;
+}
+
+body {
+  background-color: #F9FAFB;
+  color: #0A0A0A;
+  font-family: 'Avenir Light', 'Avenir Next', 'Avenir', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  font-weight: 300;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  line-height: 1.6;
+}
+
+/* Editorial Serif Headings in Times New Roman */
+h1, h2, h3, h4, h5, .font-serif, .font-editorial {
+  font-family: 'Times New Roman', Times, 'Georgia', serif;
+  letter-spacing: -0.02em;
+}
+
+.font-sans {
+  font-family: 'Avenir Light', 'Avenir Next', 'Avenir', 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+}
+
+/* Clean Airy Cards */
+.clean-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+  transition: all 0.2s ease-in-out;
+}
+
+.clean-card:hover {
+  border-color: #D1D5DB;
+  box-shadow: 0 10px 28px -4px rgba(0, 0, 0, 0.06);
+}
+
+.technical-card {
+  background-color: #FFFFFF;
+  border: 1px solid #E5E7EB;
+  border-radius: 1.5rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.03);
+}
+
+/* Single Unified Hint of Blue Badge */
+.badge-blue {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.875rem; /* 14px */
+  font-weight: 500;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  background-color: #EFF6FF;
+  color: #2563EB;
+  border: 1px solid #DBEAFE;
+}
+
+.badge-neutral {
+  display: inline-flex;
+  align-items: center;
+  font-size: 0.875rem; /* 14px */
+  font-weight: 500;
+  padding: 0.35rem 0.85rem;
+  border-radius: 9999px;
+  background-color: #F3F4F6;
+  color: #1F2937;
+  border: 1px solid #E5E7EB;
+}
+
+/* Clean Scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: #F9FAFB;
+}
+::-webkit-scrollbar-thumb {
+  background: #D1D5DB;
+  border-radius: 9999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #9CA3AF;
+}
